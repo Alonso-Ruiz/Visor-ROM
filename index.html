@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="es">
+    <head>
+
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-capable" content="yes">
+        
+        
+        <link rel="stylesheet" href="vendor/ol.css">
+        <style>
+            body:not(.visor-entered) #desktop-header,
+            body:not(.visor-entered) #left-panel,
+            body:not(.visor-entered) #btn-abrir-panel,
+            body:not(.visor-entered) #mobile-toolbar,
+            body:not(.visor-entered) #desktop-toolbar,
+            body:not(.visor-entered) #panel-usos,
+            body:not(.visor-entered) .north-arrow-ctrl,
+            body:not(.visor-entered) .ol-zoom,
+            body:not(.visor-entered) .ol-scale-line {
+                visibility: hidden !important;
+                opacity: 0 !important;
+            }
+        </style>
+        <link rel="stylesheet" href="css/original.css">
+        <link rel="preload" href="assets/escudo-portada.webp" as="image" type="image/webp" fetchpriority="high">
+        <link rel="preload" href="assets/fonts/fa-solid-900.woff2" as="font" type="font/woff2" crossorigin>
+        <link rel="icon" type="image/png" href="escudo.png">
+        <link rel="apple-touch-icon" href="escudo.png">
+        <link rel="stylesheet" href="style.css"><script defer src="vendor/three.js"></script><script defer src="vendor/GLTFLoader-legacy.js"></script><script defer src="vendor/OrbitControls-legacy.js"></script><script defer src="data/modelo-limatambo.js"></script><script defer src="modelo3d.js"></script><script defer src="vendor/ol.js"></script><script defer src="data/poligonos.js"></script><script defer src="app.js"></script>
+        <title>Visor de lotes - San Borja</title>
+    </head>
+    <body>
+        <header id="desktop-header">
+            <div class="desktop-brand">
+                <img src="escudo.png" alt="Escudo de la Municipalidad de San Borja">
+                <strong>Municipalidad<br>de San Borja</strong>
+            </div>
+            <div class="desktop-header-copy">
+                <strong>VISOR DE LOTES Y POLÍGONOS DEL DISTRITO DE SAN BORJA</strong>
+                <span>CONSULTA DE LOTES Y POLÍGONOS</span>
+            </div>
+        </header>
+        <div id="left-panel">
+            <div id="title-container">
+                <div class="mobile-anexos-header">
+                    <div>
+                        <h4>INFORMACIÓN</h4>
+                        <p>Datos y ayuda del visor</p>
+                    </div>
+                    <button type="button" id="btn-cerrar-anexos-mobile" aria-label="Cerrar información">&#10005;</button>
+                </div>
+                <h1>Municipalidad de San Borja</h1>
+                <h2>Información territorial del distrito</h2>
+                <h3>Visor de lotes y polígonos</h3>
+                <details id="anexos-detalle" class="anexos-detalle">
+                    <summary class="btn-ver-anexos">VER INFORMACIÓN</summary>
+                    <div id="anexos-container" class="anexos-container">
+                        <ul class="anexos-lista"><li><strong>159 polígonos de lotes</strong><p>Torres de San Borja y Limatambo. El archivo no contiene el catastro completo del distrito.</p></li><li><strong>Consulta interactiva</strong><p>Busque un lote, una manzana o un ID y seleccione un polígono para consultar sus atributos y descargarlo como GeoJSON.</p></li><li><strong>Identificadores</strong><p>Los nombres Lote 001, etc. son referencias del visor, no códigos catastrales oficiales.</p></li></ul>
+                    </div>
+                </details>
+            </div>
+            <div id="search-container">
+                <i class="fas fa-search search-icon" aria-hidden="true"></i>
+                <input type="text" id="buscador-vias" placeholder="Buscar lote, manzana o ID..." autocomplete="off" aria-label="Buscar lote, manzana o ID">
+                <button type="button" id="btn-limpiar-busqueda" aria-label="Borrar búsqueda" title="Borrar búsqueda" aria-hidden="true" tabindex="-1">&#10005;</button>
+                <div id="lista-resultados"></div>
+            </div>
+        </div>
+
+        
+        <button id="btn-info-title" class="info-title-button" title="Mostrar información del visor" aria-label="Mostrar información del visor" aria-expanded="true" aria-controls="title-container">i</button>
+        <div id="info-title-hint" class="info-title-hint" aria-hidden="true">Clic para ver información</div>
+        <button id="btn-streetview" class="streetview-button" title="Abrir Street View" aria-label="Abrir Street View">
+            <img src="assets/pegman-trim.png" alt="">
+        </button>
+        <button id="btn-opacity-panel" class="opacity-toggle-button" title="Controlar transparencia del mapa" aria-label="Controlar transparencia del mapa" aria-expanded="false" aria-controls="opacity-panel">
+            <span aria-hidden="true"></span>
+        </button>
+        <div id="opacity-panel" class="opacity-panel slider-container" aria-hidden="true">
+            <label for="sat-opacity">Transparencia del mapa</label>
+            <input type="range" id="sat-opacity" min="0" max="1" step="0.1" value="0.7"><label for="opacity">Relleno de polígonos <output id="opacity-value">50%</output></label><input id="opacity" type="range" min="10" max="100" value="50">
+        </div>
+        <img id="streetview-drag-ghost" class="streetview-drag-ghost" src="assets/pegman-trim.png" alt="">
+
+        <div id="map">
+            <div id="capa-protectora"></div>
+        </div>
+        
+        <div id="popup" class="ol-popup">
+            <a href="#" id="popup-closer" class="ol-popup-closer"></a>
+            <div id="popup-content"></div>
+        </div>
+
+        <button id="btn-abrir-panel" title="Abrir leyenda y capas" aria-label="Abrir leyenda y capas" aria-expanded="false" aria-controls="panel-usos">
+            <span class="menu-lines" aria-hidden="true"></span>
+        </button>
+
+        <nav id="mobile-toolbar" aria-label="Herramientas del visor">
+            <button type="button" id="mobile-anexos" class="mobile-tool" aria-label="Ver información del visor">
+                <i class="fas fa-info-circle" aria-hidden="true"></i>
+                <span>Información</span>
+            </button>
+            <button type="button" id="mobile-streetview" class="mobile-tool" aria-label="Activar Street View">
+                <svg class="streetview-person-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.8" r="2.6"></circle><path d="M9.4 8.4c.7-.6 1.6-.9 2.6-.9s1.9.3 2.6.9l1.7 2.2-1.7 1.6-1.1-1.2.5 3.1 1.5 6.8H8.5l1.5-6.8.5-3.1-1.1 1.2-1.7-1.6z"></path></svg>
+                <span>Street View</span>
+            </button>
+            <button type="button" id="mobile-opacity" class="mobile-tool" aria-label="Controlar transparencia">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="transparency-solid" d="M12 3a9 9 0 0 0 0 18z"></path><circle cx="12" cy="12" r="9"></circle><path d="M12 3v18"></path></svg>
+                <span>Transparencia</span>
+            </button>
+        </nav>
+
+        <nav id="desktop-toolbar" aria-label="Herramientas del visor">
+            <button type="button" id="desktop-anexos" class="desktop-tool" aria-label="Ver información">
+                <i class="fas fa-info-circle" aria-hidden="true"></i><span>Información</span>
+            </button>
+            <button type="button" id="desktop-streetview" class="desktop-tool" aria-label="Activar Street View">
+                <svg class="streetview-person-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.8" r="2.6"></circle><path d="M9.4 8.4c.7-.6 1.6-.9 2.6-.9s1.9.3 2.6.9l1.7 2.2-1.7 1.6-1.1-1.2.5 3.1 1.5 6.8H8.5l1.5-6.8.5-3.1-1.1 1.2-1.7-1.6z"></path></svg><span>Street View</span>
+            </button>
+            <button type="button" id="desktop-opacity" class="desktop-tool" aria-label="Controlar transparencia">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path class="transparency-solid" d="M12 3a9 9 0 0 0 0 18z"></path><circle cx="12" cy="12" r="9"></circle><path d="M12 3v18"></path></svg><span>Transparencia</span>
+            </button>
+        </nav>
+
+        <div id="welcome-modal">
+            <div class="modal-content">
+                <span id="btn-cerrar-portada" class="close-modal-icon" title="Cerrar">&#10005;</span>
+                
+                <img class="modal-logo" src="assets/escudo-portada.webp" width="240" height="269" fetchpriority="high" decoding="async" alt="Escudo de San Borja">
+                <h2>Municipalidad de San Borja</h2>
+                <h3>VISOR DE LOTES Y POLÍGONOS DEL DISTRITO DE SAN BORJA</h3>
+                <p>Este visor permite consultar de forma interactiva los lotes y polígonos del distrito.</p>
+                <hr class="modal-divider">
+                <p class="modal-help-title">¿Cómo usar el visor?</p>
+                <ul>
+                    <li>Busque un lote, una manzana o un identificador para ubicarlo.</li>
+                    <li>Haga clic sobre un polígono del mapa para ver su información.</li>
+                    <li>Active las capas de la leyenda y descargue el polígono seleccionado.</li>
+                </ul>
+                <div class="modal-buttons">
+                    <button id="btn-ingresar-visor" class="btn-ingresar">Ingresar al visor</button>
+                </div>
+                <div class="source">
+                    Fuente: Municipalidad de San Borja
+                    <span class="privacy-note">Este visor utiliza datos públicos y no recopila información personal.</span>
+                </div>
+            </div>
+        </div>
+
+        <div id="panel-usos" class="oculto"><div class="cabecera-verde"><button id="btn-cerrar-panel" title="Ocultar Panel" aria-label="Cerrar leyenda">✖</button><h4 class="panel-eyebrow">Lotes y polígonos</h4><h3 class="panel-title">Leyenda</h3></div><div id="contenido-scrollable"><div class="legend-summary"><span>VISTA SATELITAL</span><strong>159 lotes <small>· 3 zonas de consulta</small></strong><p>Active las capas por zona y seleccione un polígono en el mapa.</p></div><div id="layers"></div><p id="layer-count" class="panel-help"></p><div class="legend-navigation"><button id="home">Ver todo el distrito</button></div></div></div>
+
+    <section id="detail" hidden aria-label="Información del polígono"><button id="close-detail" aria-label="Cerrar información">×</button><span class="eyebrow">POLÍGONO SELECCIONADO</span><h2 id="detail-title"></h2><p id="detail-layer"></p><dl id="properties"></dl><button id="download">Descargar GeoJSON</button></section><div id="map-status" role="status" hidden></div><button id="north" class="north-arrow-ctrl" aria-label="Orientar al norte"><svg viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg></button><section id="modal-modelo" class="modal-3d" hidden role="dialog" aria-modal="true" aria-labelledby="modelo-titulo"><div class="modal-3d-card"><header class="modal-3d-header"><div><span class="modelo-kicker">TORRES DE LIMATAMBO · MODELO 3D</span><h2 id="modelo-titulo">Visualización del lote</h2></div><button id="cerrar-modelo" class="modelo-close" aria-label="Cerrar modelo">×</button></header><div class="modal-3d-body"><div class="modelo-canvas-wrap"><div id="modelo-canvas"></div><div class="modelo-controls"><button id="modelo-zoom-out" aria-label="Alejar">−</button><button id="modelo-zoom-in" aria-label="Acercar">+</button><button id="modelo-reset" aria-label="Restablecer vista">⟳</button></div><div class="modelo-help">Arrastra para girar · rueda para acercar · clic para seleccionar una pieza</div><div id="modelo-loading">Cargando modelo 3D…</div></div><aside class="modelo-info"><span class="modelo-kicker">INFORMACIÓN DEL POLÍGONO</span><h3 id="modelo-lote"></h3><p id="modelo-subtitulo">Torres de Limatambo</p><dl id="modelo-props"></dl><div class="paint-tools"><h3>Color de piezas</h3><p>Elige un color y selecciona una pieza del modelo.</p><label class="color-picker-label">Color <input id="color-pieza" type="color" value="#f2bd4b"></label><div id="pieza-seleccionada">Selecciona una pieza para pintarla.</div><button id="borrar-pintura">Restablecer colores</button></div></aside></div></div></section>
+</body>
+</html>

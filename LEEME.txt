@@ -1,0 +1,18 @@
+VISOR DE LOTES — SAN BORJA
+
+Abra index.html en un navegador moderno. No requiere Node, instalación ni compilación.
+Para publicarlo, copie el contenido de esta carpeta en cualquier alojamiento estático.
+La vista satelital requiere Internet. Los polígonos y la biblioteca OpenLayers son locales. Solo se incluye el fondo satelital.
+
+Se conservan 159 polígonos de lotes y las capas complementarias de manzanas, submanzanas, áreas libres, áreas techadas, EPI y límite distrital.
+Se excluyen sectores, subsectores, red vial, tramos, secciones viales, plantas de vías, alamedas y pasajes, junto con sus documentos y controles.
+Los nombres Lote 001, etc. son identificadores visuales asignados por orden dentro de cada capa: no son códigos catastrales oficiales. Los atributos originales se conservan. La superficie mostrada es un cálculo geométrico aproximado.
+La cartografía de lotes proporcionada cubre Torres de San Borja y Limatambo; no contiene el catastro completo de todo el distrito.
+
+Archivos: index.html (estructura), style.css (diseño), app.js (interacciones), data/poligonos.js (datos), vendor (OpenLayers original).
+
+DISEÑO ACTUALIZADO
+Se reutilizan la hoja de estilos, fuentes, iconos, header, portada, barras de herramientas y estructura de leyenda del visor original. Los contenidos se adaptan a los lotes. Street View abre Google Maps en otra pestaña al seleccionar un punto; requiere Internet y cobertura del proveedor.
+
+VISIBILIDAD Y LEYENDA
+Contornos de polígonos reforzados, relleno inicial al 50% y límite distrital negro con halo de contraste. El control de relleno no atenúa los bordes. Leyenda organizada en límite distrital, Torres de San Borja, Torres de Limatambo y Papa Juan XXIII.
