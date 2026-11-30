@@ -29,7 +29,7 @@
         <link rel="preload" href="assets/fonts/fa-solid-900.woff2" as="font" type="font/woff2" crossorigin>
         <link rel="icon" type="image/png" href="escudo.png">
         <link rel="apple-touch-icon" href="escudo.png">
-        <link rel="stylesheet" href="style.css"><script defer src="vendor/three.js"></script><script defer src="vendor/GLTFLoader-legacy.js"></script><script defer src="vendor/OrbitControls-legacy.js"></script><script defer src="data/modelo-limatambo.js"></script><script defer src="modelo3d.js"></script><script defer src="vendor/ol.js"></script><script defer src="data/poligonos.js"></script><script defer src="app.js"></script>
+        <link rel="stylesheet" href="style.css"><script defer src="vendor/three.js"></script><script defer src="vendor/GLTFLoader-legacy.js"></script><script defer src="vendor/OrbitControls-legacy.js"></script><script defer src="data/modelo-limatambo.js"></script><script defer src="data/tsb-reglas.js"></script><script defer src="modelo3d.js"></script><script defer src="vendor/ol.js"></script><script defer src="data/poligonos.js"></script><script defer src="app.js"></script>
         <title>Visor de lotes - San Borja</title>
     </head>
     <body>
@@ -73,17 +73,13 @@
         
         <button id="btn-info-title" class="info-title-button" title="Mostrar información del visor" aria-label="Mostrar información del visor" aria-expanded="true" aria-controls="title-container">i</button>
         <div id="info-title-hint" class="info-title-hint" aria-hidden="true">Clic para ver información</div>
-        <button id="btn-streetview" class="streetview-button" title="Abrir Street View" aria-label="Abrir Street View">
-            <img src="assets/pegman-trim.png" alt="">
-        </button>
         <button id="btn-opacity-panel" class="opacity-toggle-button" title="Controlar transparencia del mapa" aria-label="Controlar transparencia del mapa" aria-expanded="false" aria-controls="opacity-panel">
             <span aria-hidden="true"></span>
         </button>
         <div id="opacity-panel" class="opacity-panel slider-container" aria-hidden="true">
-            <label for="sat-opacity">Transparencia del mapa</label>
-            <input type="range" id="sat-opacity" min="0" max="1" step="0.1" value="0.7"><label for="opacity">Relleno de polígonos <output id="opacity-value">50%</output></label><input id="opacity" type="range" min="10" max="100" value="50">
+            <label for="sat-opacity">Transparencia del mapa <output id="sat-opacity-value">50%</output></label>
+            <input type="range" id="sat-opacity" min="0" max="1" step="0.1" value="0.5">
         </div>
-        <img id="streetview-drag-ghost" class="streetview-drag-ghost" src="assets/pegman-trim.png" alt="">
 
         <div id="map">
             <div id="capa-protectora"></div>
@@ -103,10 +99,6 @@
                 <i class="fas fa-info-circle" aria-hidden="true"></i>
                 <span>Información</span>
             </button>
-            <button type="button" id="mobile-streetview" class="mobile-tool" aria-label="Activar Street View">
-                <svg class="streetview-person-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.8" r="2.6"></circle><path d="M9.4 8.4c.7-.6 1.6-.9 2.6-.9s1.9.3 2.6.9l1.7 2.2-1.7 1.6-1.1-1.2.5 3.1 1.5 6.8H8.5l1.5-6.8.5-3.1-1.1 1.2-1.7-1.6z"></path></svg>
-                <span>Street View</span>
-            </button>
             <button type="button" id="mobile-opacity" class="mobile-tool" aria-label="Controlar transparencia">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path class="transparency-solid" d="M12 3a9 9 0 0 0 0 18z"></path><circle cx="12" cy="12" r="9"></circle><path d="M12 3v18"></path></svg>
                 <span>Transparencia</span>
@@ -116,9 +108,6 @@
         <nav id="desktop-toolbar" aria-label="Herramientas del visor">
             <button type="button" id="desktop-anexos" class="desktop-tool" aria-label="Ver información">
                 <i class="fas fa-info-circle" aria-hidden="true"></i><span>Información</span>
-            </button>
-            <button type="button" id="desktop-streetview" class="desktop-tool" aria-label="Activar Street View">
-                <svg class="streetview-person-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.8" r="2.6"></circle><path d="M9.4 8.4c.7-.6 1.6-.9 2.6-.9s1.9.3 2.6.9l1.7 2.2-1.7 1.6-1.1-1.2.5 3.1 1.5 6.8H8.5l1.5-6.8.5-3.1-1.1 1.2-1.7-1.6z"></path></svg><span>Street View</span>
             </button>
             <button type="button" id="desktop-opacity" class="desktop-tool" aria-label="Controlar transparencia">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path class="transparency-solid" d="M12 3a9 9 0 0 0 0 18z"></path><circle cx="12" cy="12" r="9"></circle><path d="M12 3v18"></path></svg><span>Transparencia</span>
@@ -152,6 +141,6 @@
 
         <div id="panel-usos" class="oculto"><div class="cabecera-verde"><button id="btn-cerrar-panel" title="Ocultar Panel" aria-label="Cerrar leyenda">✖</button><h4 class="panel-eyebrow">Lotes y polígonos</h4><h3 class="panel-title">Leyenda</h3></div><div id="contenido-scrollable"><div class="legend-summary"><span>VISTA SATELITAL</span><strong>159 lotes <small>· 3 zonas de consulta</small></strong><p>Active las capas por zona y seleccione un polígono en el mapa.</p></div><div id="layers"></div><p id="layer-count" class="panel-help"></p><div class="legend-navigation"><button id="home">Ver todo el distrito</button></div></div></div>
 
-    <section id="detail" hidden aria-label="Información del polígono"><button id="close-detail" aria-label="Cerrar información">×</button><span class="eyebrow">POLÍGONO SELECCIONADO</span><h2 id="detail-title"></h2><p id="detail-layer"></p><dl id="properties"></dl><button id="download">Descargar GeoJSON</button></section><div id="map-status" role="status" hidden></div><button id="north" class="north-arrow-ctrl" aria-label="Orientar al norte"><svg viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg></button><section id="modal-modelo" class="modal-3d" hidden role="dialog" aria-modal="true" aria-labelledby="modelo-titulo"><div class="modal-3d-card"><header class="modal-3d-header"><div><span class="modelo-kicker">TORRES DE LIMATAMBO · MODELO 3D</span><h2 id="modelo-titulo">Visualización del lote</h2></div><button id="cerrar-modelo" class="modelo-close" aria-label="Cerrar modelo">×</button></header><div class="modal-3d-body"><div class="modelo-canvas-wrap"><div id="modelo-canvas"></div><div class="modelo-controls"><button id="modelo-zoom-out" aria-label="Alejar">−</button><button id="modelo-zoom-in" aria-label="Acercar">+</button><button id="modelo-reset" aria-label="Restablecer vista">⟳</button></div><div class="modelo-help">Arrastra para girar · rueda para acercar · clic para seleccionar una pieza</div><div id="modelo-loading">Cargando modelo 3D…</div></div><aside class="modelo-info"><span class="modelo-kicker">INFORMACIÓN DEL POLÍGONO</span><h3 id="modelo-lote"></h3><p id="modelo-subtitulo">Torres de Limatambo</p><dl id="modelo-props"></dl><div class="paint-tools"><h3>Color de piezas</h3><p>Elige un color y selecciona una pieza del modelo.</p><label class="color-picker-label">Color <input id="color-pieza" type="color" value="#f2bd4b"></label><div id="pieza-seleccionada">Selecciona una pieza para pintarla.</div><button id="borrar-pintura">Restablecer colores</button></div></aside></div></div></section>
+    <div id="map-status" role="status" hidden></div><button id="north" class="north-arrow-ctrl" aria-label="Orientar al norte"><svg viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg></button><section id="modal-modelo" class="modal-3d" hidden role="dialog" aria-modal="true" aria-labelledby="modelo-titulo"><div class="modal-3d-card"><header class="modal-3d-header"><div><span id="modelo-kicker" class="modelo-kicker">TORRES DE LIMATAMBO · MODELO 3D</span><h2 id="modelo-titulo">Visualización del lote</h2></div><button id="cerrar-modelo" class="modelo-close" aria-label="Cerrar modelo">×</button></header><div class="modal-3d-body"><div class="modelo-canvas-wrap"><div id="modelo-canvas"></div><div class="modelo-controls"><button id="modelo-zoom-out" aria-label="Alejar">−</button><button id="modelo-zoom-in" aria-label="Acercar">+</button><button id="modelo-reset" aria-label="Restablecer vista">⟳</button></div><div class="modelo-help">Arrastra para girar · selecciona una pieza para pintarla</div><div id="modelo-loading">Cargando modelo 3D…</div></div><aside class="modelo-info"><span class="modelo-kicker">INFORMACIÓN DEL POLÍGONO</span><h3 id="modelo-lote"></h3><p id="modelo-subtitulo">Torres de Limatambo</p><dl id="modelo-props"></dl><div id="tsb-paint-tools" class="paint-tools" hidden><h3>Paleta permitida · TSB</h3><p>Elige la tipología y el componente. Luego, selecciona una pieza para aplicar uno de los colores de esa paleta.</p><label class="field-label" for="tsb-tipologia">Tipología de referencia</label><select id="tsb-tipologia"></select><label class="field-label" for="tsb-componente">Componente</label><select id="tsb-componente"></select><div class="palette-heading">Colores permitidos</div><div id="tsb-colors" class="tsb-color-grid" role="group" aria-label="Colores permitidos"></div><p id="tsb-selected-color" class="selected-color-label"></p><ul id="tsb-condiciones" class="tsb-conditions"></ul><p class="rule-note">El visor solo cambia materiales; no permite alterar dimensiones, vanos, volúmenes ni celosías. Las muestras digitales son referenciales.</p><div id="pieza-seleccionada">Selecciona una pieza para pintarla.</div><button id="borrar-pintura">Restablecer colores</button></div><div id="generic-paint-tools" class="paint-tools" hidden><p>La ficha de colores adjunta corresponde a Torres de San Borja; este modelo no tiene una paleta asociada.</p></div></aside></div></div></section>
 </body>
 </html>

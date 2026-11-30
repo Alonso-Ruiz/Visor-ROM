@@ -377,66 +377,6 @@ body {
     transform: translate(-50%, 0);
 }
 
-.streetview-button {
-    position: absolute;
-    left: 93px;
-    bottom: 20px;
-    z-index: 2100;
-    width: 28px;
-    height: 28px;
-    box-sizing: border-box;
-    border-radius: 6px;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
-    cursor: grab;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 2px;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
-    touch-action: none;
-    -webkit-user-select: none;
-    user-select: none;
-}
-
-.streetview-button img {
-    display: block;
-    width: 16px;
-    height: 22px;
-    object-fit: contain;
-    pointer-events: none;
-}
-
-.streetview-button:hover,
-.streetview-button.is-active {
-    border-color: #00975D;
-    box-shadow: none;
-    transform: translateY(-1px);
-}
-
-.streetview-button.is-active {
-    cursor: grabbing;
-}
-
-.streetview-drag-ghost {
-    position: fixed;
-    z-index: 5000;
-    width: 26px;
-    height: 44px;
-    object-fit: contain;
-    pointer-events: none;
-    opacity: 0;
-    filter: sepia(1) saturate(8) hue-rotate(95deg) brightness(0.72);
-    transform: translate(-50%, -92%);
-    transition: opacity 0.12s ease;
-}
-
-.streetview-drag-ghost.is-visible {
-    opacity: 0.95;
-    animation: pegman-wobble 0.55s ease-in-out infinite alternate;
-}
-
 .opacity-toggle-button {
     position: absolute;
     left: 127px;
@@ -515,19 +455,6 @@ body {
     display: block;
     width: 100%;
     accent-color: #008f69;
-}
-
-body.streetview-targeting .ol-viewport {
-    cursor: crosshair !important;
-}
-
-@keyframes pegman-wobble {
-    from {
-        transform: translate(-50%, -92%) rotate(-5deg);
-    }
-    to {
-        transform: translate(-50%, -92%) rotate(5deg);
-    }
 }
 
 /* =======================================================
@@ -1299,18 +1226,6 @@ body.streetview-targeting .ol-viewport {
         padding: 6px 8px;
     }
 
-    .streetview-button {
-        left: 78px;
-        bottom: 16px;
-        width: 24px;
-        height: 26px;
-    }
-
-    .streetview-button img {
-        width: 13px;
-        height: 19px;
-    }
-
     .opacity-toggle-button {
         left: 108px;
         bottom: 16px;
@@ -1495,7 +1410,6 @@ body.streetview-targeting .ol-viewport {
     }
 
     body.panel-open .info-title-button,
-    body.panel-open .streetview-button,
     body.panel-open .opacity-toggle-button,
     body.panel-open .opacity-panel,
     body.panel-open .info-title-hint,
@@ -1645,7 +1559,7 @@ body.streetview-targeting .ol-viewport {
         height: var(--mobile-toolbar-height);
         box-sizing: border-box;
         display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         align-items: stretch;
         padding: 5px 6px 4px;
         border: 1px solid rgba(8, 75, 61, 0.08);
@@ -1685,29 +1599,17 @@ body.streetview-targeting .ol-viewport {
         stroke-linejoin: round;
     }
 
-    .mobile-tool .transparency-solid,
-    .mobile-tool .streetview-person-icon circle,
-    .mobile-tool .streetview-person-icon path {
+    .mobile-tool .transparency-solid {
         fill: currentColor;
     }
 
-    .mobile-tool .streetview-person-icon {
-        stroke: none;
-    }
-
-    #mobile-streetview {
-        touch-action: none;
-    }
-
-    .mobile-tool:active,
-    body.streetview-targeting #mobile-streetview {
+    .mobile-tool:active {
         background: rgba(0, 143, 105, 0.1);
         color: var(--mobile-green);
     }
 
     .info-title-button,
     .info-title-hint,
-    .streetview-button,
     .opacity-toggle-button {
         display: none;
     }
@@ -2055,7 +1957,6 @@ body.streetview-targeting .ol-viewport {
     #title-container,
     #btn-info-title,
     #info-title-hint,
-    #btn-streetview,
     #btn-opacity-panel { display: none !important; }
 
     body.desktop-anexos-open #title-container {
@@ -2114,13 +2015,11 @@ body.streetview-targeting .ol-viewport {
     .cabecera-verde .panel-title { font-size: 17px; }
     #btn-cerrar-panel { top: 19px; right: 17px; width: 28px; height: 28px; border-radius: 50%; }
 
-    #desktop-toolbar { position: fixed; bottom: 19px; left: 20px; z-index: 2300; display: grid; grid-template-columns: repeat(3, 1fr); width: 304px; height: 55px; padding: 5px 6px; box-sizing: border-box; border-radius: 13px; background: rgba(255,255,255,.98); box-shadow: 0 6px 16px rgba(16, 64, 53, .2); }
+    #desktop-toolbar { position: fixed; bottom: 19px; left: 20px; z-index: 2300; display: grid; grid-template-columns: repeat(2, 1fr); width: 304px; height: 55px; padding: 5px 6px; box-sizing: border-box; border-radius: 13px; background: rgba(255,255,255,.98); box-shadow: 0 6px 16px rgba(16, 64, 53, .2); }
     .desktop-tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 2px; border: 0; border-radius: 9px; background: transparent; color: var(--desktop-green-dark); font: inherit; font-size: 9px; font-weight: 800; cursor: pointer; }
-    .desktop-tool:hover, body.streetview-targeting #desktop-streetview { background: #edf7f3; color: #00976c; }
+    .desktop-tool:hover { background: #edf7f3; color: #00976c; }
     .desktop-tool svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-    .desktop-tool .transparency-solid, .desktop-tool .streetview-person-icon circle, .desktop-tool .streetview-person-icon path { fill: currentColor; }
-    .desktop-tool .streetview-person-icon { stroke: none; }
-    #desktop-streetview { touch-action: none; }
+    .desktop-tool .transparency-solid { fill: currentColor; }
 
     .opacity-panel { position: fixed; right: auto; bottom: 87px; left: 20px; z-index: 2500; width: 304px; padding: 12px 21px 14px; border-radius: 12px; }
     .opacity-panel label { font-size: 12px; margin-bottom: 12px; }
