@@ -3,43 +3,225 @@
 const THREE=window.THREE;
 const $=id=>document.getElementById(id);
 const modal=$('modal-modelo'),mount=$('modelo-canvas'),loader=new THREE.GLTFLoader();
-const rules=window.TSB_FACADE_RULES||{};
-let renderer,scene,camera,controls,current=null,tsbModelCache=null,selectedMesh=null,raycaster,mouse,originalMaterials=new Map(),generation=0,isTsb=false,start=null,selectedPaletteEntry=null;
+
+let renderer,scene,camera,controls,current=null,selectedMesh=null,raycaster,mouse,originalMaterials=new Map(),generation=0,isTsb=false,start=null,selectedPaletteEntry=null,modelKey='tsb',groupMode=false,groupMeshes=new Set(),meshByIndex=[];
+
+const directions = {
+  iso: [1, 1, 1], planta: [0, 1, 0], frontal: [0, 0, 1],
+  izquierda: [-1, 0, 0], derecha: [1, 0, 0]
+};
+const viewButtons = modal.querySelectorAll('[data-vista]');
+const modelSize = new THREE.Vector3();
+
+// Las fachadas de Limatambo y de las dos variantes en esquina miran hacia -X en sus GLB.
+function viewAngle() {
+  return !isTsb || modelKey === 'tsb-T3_C' || modelKey === 'tsb-T3_F' ? -Math.PI / 2 : 0;
+}
+
+function setView(view) {
+  if (!current) return;
+  const axis = new THREE.Vector3(0, 1, 0);
+  const direction = new THREE.Vector3(...directions[view]).normalize().applyAxisAngle(axis, viewAngle());
+  camera.up.set(0, view === 'planta' ? 0 : 1, view === 'planta' ? -1 : 0).applyAxisAngle(axis, viewAngle());
+  const span = modelSize.length() || 1;
+  camera.near = span / 1000;
+  camera.far = 4 * span;
+  camera.position.copy(direction).multiplyScalar(2 * span);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  camera.zoom = 1;
+  resize();
+  for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.vista === view));
+}
 
 function setup(){
  if(renderer)return;
  renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
- renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;mount.append(renderer.domElement);
- scene=new THREE.Scene();scene.background=new THREE.Color('#e6eee9');camera=new THREE.PerspectiveCamera(38,1,.01,100000);camera.position.set(4,3,5);
+ renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.NoToneMapping;renderer.toneMappingExposure=1;mount.append(renderer.domElement);
+ scene=new THREE.Scene();scene.background=new THREE.Color('#e6eee9');camera=new THREE.OrthographicCamera(-1,1,1,-1,.01,100000);camera.position.set(4,3,5);
  scene.add(new THREE.HemisphereLight(0xffffff,0x87968b,2));const key=new THREE.DirectionalLight(0xffffff,3);key.position.set(5,9,7);scene.add(key);const fill=new THREE.DirectionalLight(0xfff1db,1.5);fill.position.set(-6,4,-5);scene.add(fill);
- controls=new THREE.OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.07;controls.screenSpacePanning=true;controls.minDistance=.1;controls.maxDistance=100000;raycaster=new THREE.Raycaster();mouse=new THREE.Vector2();renderer.setAnimationLoop(()=>{if(!modal.hidden){controls.update();renderer.render(scene,camera)}});new ResizeObserver(resize).observe(mount);resize();wireControls();
+ controls=new THREE.OrbitControls(camera,renderer.domElement);controls.enableRotate=false;controls.enablePan=false;controls.minZoom=.5;controls.maxZoom=5;raycaster=new THREE.Raycaster();mouse=new THREE.Vector2();renderer.setAnimationLoop(()=>{if(!modal.hidden){renderer.render(scene,camera)}});new ResizeObserver(resize).observe(mount);resize();wireControls();
 }
-function resize(){if(!renderer||!mount.clientWidth||!mount.clientHeight)return;renderer.setSize(mount.clientWidth,mount.clientHeight,false);camera.aspect=mount.clientWidth/mount.clientHeight;camera.updateProjectionMatrix();}
-function clearModel(){for(const [mesh,original] of originalMaterials){const mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];const base=Array.isArray(original)?original:[original];mats.forEach((m,i)=>{if(m!==base[i]&&m?.dispose)m.dispose();});mesh.material=original;}originalMaterials.clear();if(current){scene.remove(current);if(current!==tsbModelCache){const materials=new Set();current.traverse(o=>{if(o.geometry)o.geometry.dispose();for(const material of (Array.isArray(o.material)?o.material:(o.material?[o.material]:[])))materials.add(material);});for(const material of materials)material.dispose();}current=null;}selectedMesh=null;}
+function resize() {
+  const width = mount.clientWidth, height = mount.clientHeight;
+  if (!renderer || !width || !height) return;
+  renderer.setSize(width, height, false);
+  if (!current) return;
+  // Proyecta la caja del modelo sobre los dos ejes de la vista para encuadrarlo completo.
+  const projectedSize = axis => {
+    const v = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, axis);
+    return Math.abs(v.x) * modelSize.x + Math.abs(v.y) * modelSize.y + Math.abs(v.z) * modelSize.z;
+  };
+  const aspect = width / height;
+  const halfHeight = Math.max(projectedSize(1), projectedSize(0) / aspect, .01) * .58;
+  camera.top = halfHeight;
+  camera.bottom = -halfHeight;
+  camera.right = halfHeight * aspect;
+  camera.left = -camera.right;
+  camera.updateProjectionMatrix();
+}
+function disposeScene(root) {
+  const materials = new Set();
+  const textures = new Set();
+  root.traverse(object => {
+    if (object.geometry) object.geometry.dispose();
+    if (object.material) {
+      for (const material of [].concat(object.material)) materials.add(material);
+    }
+  });
+  for (const material of materials) {
+    for (const value of Object.values(material)) if (value?.isTexture) textures.add(value);
+    material.dispose();
+  }
+  for (const texture of textures) texture.dispose();
+}
+function clearModel() {
+  for (const [mesh, original] of originalMaterials) {
+    for (const material of [].concat(mesh.material)) material.dispose();
+    mesh.material = original;
+  }
+  originalMaterials.clear();
+  if (current) {
+    scene.remove(current);
+    disposeScene(current);
+  }
+  current = null;
+  selectedMesh = null;
+  meshByIndex = [];
+  groupMeshes.clear();
+}
 function fillSelect(select,values){select.replaceChildren();for(const value of values){const option=document.createElement('option');option.value=value;option.textContent=value;select.append(option);}}
-function updateTsbComponents(){const type=rules[$('tsb-tipologia').value];if(!type)return;fillSelect($('tsb-componente'),Object.keys(type.categories));updateTsbPalette();}
-function updateTsbPalette(){const type=rules[$('tsb-tipologia').value];if(!type)return;const category=$('tsb-componente').value;const entries=(type.categories[category]||'').split(';').filter(Boolean).map(item=>{const [code,name,hex]=item.split('|');return {code,name,hex};});const grid=$('tsb-colors');grid.replaceChildren();selectedPaletteEntry=entries[0]||null;for(const entry of entries){const button=document.createElement('button');button.type='button';button.className='tsb-color-swatch';button.setAttribute('aria-pressed',String(entry===selectedPaletteEntry));button.setAttribute('aria-label',entry.code+' '+entry.name);button.title=entry.code+' · '+entry.name;const chip=document.createElement('span');chip.className='tsb-color-chip';chip.style.backgroundColor=entry.hex;const label=document.createElement('span');label.className='tsb-color-label';label.innerHTML='<strong>'+entry.code+'</strong>'+entry.name;button.append(chip,label);button.onclick=()=>{selectedPaletteEntry=entry;grid.querySelectorAll('.tsb-color-swatch').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));$('tsb-selected-color').textContent=entry.code+' · '+entry.name;};grid.append(button);}if(selectedPaletteEntry)$('tsb-selected-color').textContent=selectedPaletteEntry.code+' · '+selectedPaletteEntry.name;const list=$('tsb-condiciones');list.replaceChildren();for(const text of type.restrictions){const li=document.createElement('li');li.textContent=text;list.append(li);}}
-function prepareTsbControls(){fillSelect($('tsb-tipologia'),Object.keys(rules));$('tsb-tipologia').onchange=updateTsbComponents;$('tsb-componente').onchange=updateTsbPalette;updateTsbComponents();}
-function fitModel(gltf,request){if(modal.hidden||request!==generation)return;current=gltf.scene;current.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});const bounds=new THREE.Box3().setFromObject(current);const center=bounds.getCenter(new THREE.Vector3());const size=bounds.getSize(new THREE.Vector3());current.position.sub(center);scene.add(current);const span=Math.max(size.x,size.y,size.z)||1;camera.near=span/1000;camera.far=span*100;camera.position.set(span*1.3,span*.85,span*1.5);camera.updateProjectionMatrix();controls.target.set(0,0,0);controls.minDistance=span*.35;controls.maxDistance=span*7;controls.update();$('modelo-loading').hidden=true;resize();}
-function open(record){
- modal.hidden=false;
- try{setup();}catch(error){$('modelo-loading').hidden=false;$('modelo-loading').textContent='No se pudo iniciar WebGL: '+error.message;return;}
- const request=++generation;isTsb=Boolean(record.isTsbLot);document.body.style.overflow='hidden';
- const label=isTsb?'Torres de San Borja':'Torres de Limatambo';$('modelo-kicker').textContent=label.toUpperCase()+' · MODELO 3D';$('modelo-titulo').textContent=record.title+' · Vista 3D';$('modelo-lote').textContent=record.title;$('modelo-subtitulo').textContent=label+' · Modelo arquitectónico';
+let activePalette;
+function updateTsbPalette(){const type=activePalette;const category=$('tsb-componente').value;const entries=(type.categories[category]||'').split(';').filter(Boolean).map(item=>{const [code,name,hex]=item.split('|');return {code,name,hex};});const grid=$('tsb-colors');grid.replaceChildren();selectedPaletteEntry=null;$('tsb-selected-color').textContent='';for(const entry of entries){const button=document.createElement('button');button.type='button';button.className='tsb-color-swatch';button.setAttribute('aria-label',entry.code+' '+entry.name);button.title=entry.code+' · '+entry.name;const chip=document.createElement('span');chip.className='tsb-color-chip';chip.style.backgroundColor=entry.hex;const label=document.createElement('span');label.className='tsb-color-label';label.innerHTML='<strong>'+entry.code+'</strong>'+entry.name;button.append(chip,label);button.onclick=()=>{selectedPaletteEntry=entry;grid.querySelectorAll('.tsb-color-swatch').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));button.setAttribute('aria-pressed','true');$('tsb-selected-color').textContent=entry.code+' · '+entry.name;};grid.append(button);}const list=$('tsb-condiciones');list.replaceChildren();for(const text of type.restrictions){const li=document.createElement('li');li.textContent=text;list.append(li);}}
+function updateTsbComponents(){fillSelect($('tsb-componente'),Object.keys(activePalette.categories));updateTsbPalette();}
+function prepareTsbControls(){$('tsb-componente').onchange=()=>{updateTsbPalette();if(selectedMesh){const materials=Array.isArray(selectedMesh.material)?selectedMesh.material:[selectedMesh.material];$('pieza-seleccionada').textContent=`Componente elegido: ${$('tsb-componente').value} · pieza resaltada: ${selectedMesh.name||'componente'}`;renderer.render(scene,camera);}else $('pieza-seleccionada').textContent=`Componente elegido: ${$('tsb-componente').value}. Selecciona esa parte en el modelo para resaltarla y pintarla.`;};updateTsbComponents();}
+function fitModel(gltf,request){if(modal.hidden||request!==generation){disposeScene(gltf.scene);return;}current=gltf.scene;meshByIndex=[];current.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.userData.paintIndex=meshByIndex.length;meshByIndex.push(o);}});const bounds=new THREE.Box3().setFromObject(current);const center=bounds.getCenter(new THREE.Vector3());bounds.getSize(modelSize);current.position.sub(center);scene.add(current);setView('iso');$('modelo-loading').hidden=true;loadSavedGroup();}
+function open(record, requestedModel) {
+  const request = ++generation;
+  isTsb = Boolean(record.isTsbLot);
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+  clearModel();
+  groupMode = false;
+  selectedPaletteEntry = null;
+  $('grupo-iniciar').hidden = false;
+  $('grupo-guardar').hidden = true;
+  const label = isTsb ? 'Torres de San Borja' : 'Torres de Limatambo';
+  $('modelo-kicker').textContent = label.toUpperCase() + ' · MODELO 3D';
+  $('modelo-titulo').textContent = record.title + ' · Vista 3D';
+  $('modelo-lote').textContent = record.title;
+  const loading = $('modelo-loading');
+  loading.hidden = false;
+  let url;
+  const selector = $('tsb-modelo');
+  const modelPanel = $('tsb-modelos-panel');
+  modelPanel.hidden = true;
+  selector.replaceChildren();
+  selector.onchange = null;
+  activePalette = null;
+  if (isTsb) {
+    const block = window.TSB_MANZANAS.find(item => item.lots.includes(record.lotNumber));
+    const identified = window.TSB_MODELO_POR_LOTE[record.lotNumber];
+    const options = identified ? [identified] : block ? Object.keys(window.TSB_MODELOS)
+      .filter(key => key.startsWith(block.family + '_')).sort() : [];
+    if (options.length) {
+      const withoutFootprint = [17, 24].includes(record.lotNumber);
+      const key = options.includes(requestedModel) ? requestedModel : withoutFootprint ? null : options[0];
+      if (withoutFootprint) selector.add(new Option('Elegir modelo de referencia', ''));
+      for (const optionKey of options) {
+        const profile = window.TSB_MODELOS[optionKey];
+        selector.add(new Option(optionKey + (profile ? ' · Ficha ' + profile.name : ' · Ficha pendiente'), optionKey));
+      }
+      selector.value = key || '';
+      modelPanel.hidden = options.length < 2;
+      selector.onchange = () => open(record, selector.value);
+      if (!key) {
+        $('modelo-subtitulo').textContent = 'Manzana ' + block.name;
+        loading.textContent = 'El plano ROM no identifica un edificio en este lote.';
+      } else {
+        activePalette = window.TSB_MODELOS[key];
+        modelKey = 'tsb-' + key;
+        url = 'assets/tsb/' + key + '.glb';
+        $('modelo-lote').textContent = record.title + ' · Bloque ' + key;
+        const match = identified ? 'Correspondencia por huella en el plano ROM' : 'Modelo de referencia de la manzana';
+        const sheet = activePalette ? 'Ficha ' + activePalette.name + ' (pág. ' + activePalette.page + ' del PDF)' : 'Ficha de color pendiente de identificar';
+        $('modelo-subtitulo').textContent = 'Manzana ' + block.name + ' · ' + match + ' · ' + sheet;
+      }
+    } else {
+      $('modelo-subtitulo').textContent = label;
+      loading.textContent = 'Ubicación del modelo pendiente de identificar en el plano ROM.';
+    }
+  } else {
+    const tipo = record.tipo;
+    const bloque = {A:'01', D:'04', E:'05', F:'06', G:'07'}[tipo];
+    $('modelo-subtitulo').textContent = tipo ? 'Limatambo · Tipología ' + tipo + ' (estimada por ubicación)' : 'Limatambo · Tipología pendiente';
+    if (bloque) {
+      modelKey = 'bloque-' + bloque;
+      url = 'assets/bloque-' + bloque + '-limatambo.glb';
+      $('modelo-lote').textContent = record.title + ' · Bloque ' + bloque + ' (modelo de referencia)';
+      const categories = window.LIMATAMBO_PALETAS[tipo];
+      if (categories) activePalette = {categories, restrictions: []};
+    } else {
+      loading.textContent = tipo ? 'Modelo 3D pendiente para la tipología ' + tipo : 'Sin coincidencia suficiente en el plano de tipologías.';
+    }
+  }
  $('modelo-props').replaceChildren();for(const [k,v] of Object.entries(record.feature.getProperties()).filter(([k,v])=>k!=='geometry'&&v!=null&&v!=='')){const dt=document.createElement('dt');dt.textContent=k;const dd=document.createElement('dd');dd.textContent=String(v);$('modelo-props').append(dt,dd);}const dt=document.createElement('dt');dt.textContent='Área del polígono';const dd=document.createElement('dd');dd.textContent=new Intl.NumberFormat('es-PE',{maximumFractionDigits:1}).format(record.areaM2||0)+' m²';$('modelo-props').append(dt,dd);
- $('tsb-paint-tools').hidden=!isTsb;$('generic-paint-tools').hidden=isTsb;if(isTsb){$('pieza-seleccionada').textContent='Selecciona una pieza para pintarla.';prepareTsbControls();}$('modelo-loading').hidden=false;$('modelo-loading').textContent=isTsb?'Cargando modelo de Torres de San Borja…':'Cargando modelo 3D…';clearModel();resize();
- const onLoad=gltf=>fitModel(gltf,request);const onError=error=>{if(request!==generation)return;$('modelo-loading').textContent='No se pudo cargar el modelo 3D. '+(error?.message||'Revisa que el visor se abra desde un servidor web y que assets/modelo-tsb.glb esté disponible.');};
- if(isTsb){if(tsbModelCache)onLoad({scene:tsbModelCache});else loader.load('assets/modelo-tsb.glb',gltf=>{tsbModelCache=gltf.scene;onLoad(gltf);},event=>{if(event.lengthComputable&&request===generation)$('modelo-loading').textContent='Cargando modelo de Torres de San Borja… '+Math.round(event.loaded/event.total*100)+'%';},onError);}
- else{const bytes=Uint8Array.from(atob(window.MODELO_LIMATAMBO_BASE64),c=>c.charCodeAt(0));loader.parse(bytes.buffer,'',onLoad,onError);}
+  $('tsb-paint-tools').hidden = !activePalette;
+  modal.querySelector('.modelo-help').hidden = !activePalette;
+  if (activePalette) {
+    $('tsb-paint-tools').querySelector('h3').textContent = isTsb ? 'Paleta permitida · Ficha ' + activePalette.name : 'Paleta permitida · Limatambo ' + record.tipo;
+    $('tsb-paint-tools').querySelector('p').textContent = 'Elige un componente y un color. Haz clic en la pieza que quieras pintar.';
+    $('pieza-seleccionada').textContent = '';
+    prepareTsbControls();
+  }
+  if (!url) return;
+  loading.textContent = 'Cargando modelo 3D…';
+  try {
+    setup();
+    resize();
+    loader.load(url, gltf => fitModel(gltf, request), undefined, () => {
+      if (request === generation) loading.textContent = 'No se pudo cargar ' + url.split('/').pop() + '.';
+    });
+  } catch (error) {
+    loading.textContent = 'No se pudo iniciar el visor 3D. ' + error.message;
+  }
 }
-function close(){if(modal.hidden)return false;modal.hidden=true;++generation;document.body.style.overflow='';clearModel();activeRecord=null;return true;}
+function close(){if(modal.hidden)return false;modal.hidden=true;++generation;document.body.style.overflow='';clearModel();return true;}
+$('cerrar-modelo').onclick=close;
 window.abrirModelo3D=open;window.cerrarModelo3D=close;
 function pointerHit(e){const rect=renderer.domElement.getBoundingClientRect();mouse.x=(e.clientX-rect.left)/rect.width*2-1;mouse.y=-((e.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(mouse,camera);return raycaster.intersectObjects(current?.children||[],true).find(hit=>hit.object.isMesh);}
-function paint(hit){if(!isTsb||!selectedPaletteEntry)return;selectedMesh=hit.object;const original=selectedMesh.material;if(!originalMaterials.has(selectedMesh)){originalMaterials.set(selectedMesh,original);selectedMesh.material=Array.isArray(original)?original.map(material=>material.clone()):original.clone();}const mat=Array.isArray(selectedMesh.material)?selectedMesh.material[hit.face.materialIndex]:selectedMesh.material;mat.color.set(selectedPaletteEntry.hex);const type=$('tsb-tipologia').value,category=$('tsb-componente').value;$('pieza-seleccionada').textContent=`Pieza: ${selectedMesh.name||'componente'} · ${type} · ${category} · ${selectedPaletteEntry.code}`;renderer.render(scene,camera);}
+function paint(hit){if(!activePalette)return;selectedMesh=hit.object;if(groupMode){if(groupMeshes.has(selectedMesh))groupMeshes.delete(selectedMesh);else groupMeshes.add(selectedMesh);$('grupo-ayuda').textContent=groupMeshes.size+' piezas marcadas. Pulsa Guardar conjunto.';renderer.render(scene,camera);return;}const key=groupStorageKey(),saved=JSON.parse(localStorage.getItem(key)||'[]'),targets=saved.length?saved.map(i=>meshByIndex[i]).filter(Boolean):[selectedMesh];if(!selectedPaletteEntry){$('pieza-seleccionada').textContent='Elige un color antes de pintar.';return;}for(const mesh of targets){let mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];if(!originalMaterials.has(mesh)){originalMaterials.set(mesh,mesh.material);mats=mats.map(m=>m.clone());mesh.material=Array.isArray(mesh.material)?mats:mats[0];}mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];const painted=mats.map(source=>{const m=new THREE.MeshBasicMaterial({color:selectedPaletteEntry.hex,side:source.side,transparent:source.transparent,opacity:source.opacity,depthWrite:source.depthWrite});m.color.convertSRGBToLinear();m.toneMapped=false;return m;});mesh.material=Array.isArray(mesh.material)?painted:painted[0];} $('pieza-seleccionada').textContent=`${targets.length} piezas pintadas · ${$('tsb-componente').value} · ${selectedPaletteEntry.code}`;renderer.render(scene,camera);}
+function groupStorageKey(){return 'visor-rom:'+modelKey+':'+$('tsb-componente').value;}
+function loadSavedGroup(){groupMeshes.clear();const ids=JSON.parse(localStorage.getItem(groupStorageKey())||'[]');ids.forEach(i=>{if(meshByIndex[i])groupMeshes.add(meshByIndex[i]);});if($('grupo-ayuda'))$('grupo-ayuda').textContent=ids.length?ids.length+' piezas guardadas en este componente.':'Selecciona las piezas que pertenecen a este componente.';}
+function startGroup(){groupMode=true;groupMeshes.clear();$('grupo-iniciar').hidden=true;$('grupo-guardar').hidden=false;$('grupo-ayuda').textContent='Haz clic en cada pieza del modelo para añadirla o quitarla del conjunto.';}
+function saveGroup(){groupMode=false;const ids=[...groupMeshes].map(mesh=>mesh.userData.paintIndex);localStorage.setItem(groupStorageKey(),JSON.stringify(ids));$('grupo-iniciar').hidden=false;$('grupo-guardar').hidden=true;$('grupo-ayuda').textContent=ids.length+' piezas guardadas para '+$('tsb-componente').value+'.';}
 function resetPaint(){for(const [mesh,original] of originalMaterials){const changed=Array.isArray(mesh.material)?mesh.material:[mesh.material];const base=Array.isArray(original)?original:[original];changed.forEach((m,i)=>{if(m!==base[i])m.dispose();});mesh.material=original;}originalMaterials.clear();$('pieza-seleccionada').textContent='Colores originales restaurados.';if(renderer&&scene)renderer.render(scene,camera);}
 function wireControls(){
- $('cerrar-modelo').onclick=close;$('borrar-pintura').onclick=resetPaint;document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
- $('modelo-zoom-in').onclick=()=>{camera.position.sub(controls.target).multiplyScalar(.8).add(controls.target);controls.update();};$('modelo-zoom-out').onclick=()=>{camera.position.sub(controls.target).multiplyScalar(1.25).add(controls.target);controls.update();};$('modelo-reset').onclick=()=>{if(current){const bounds=new THREE.Box3().setFromObject(current),size=bounds.getSize(new THREE.Vector3()),span=Math.max(size.x,size.y,size.z)||1;camera.position.set(span*1.3,span*.85,span*1.5);controls.target.set(0,0,0);controls.update();}};
- renderer.domElement.addEventListener('pointerdown',e=>{start={x:e.clientX,y:e.clientY};});renderer.domElement.addEventListener('pointerup',e=>{if(!start||Math.hypot(e.clientX-start.x,e.clientY-start.y)>5)return;const hit=pointerHit(e);if(hit)paint(hit);});
+ $('borrar-pintura').onclick=resetPaint;document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
+ $('grupo-iniciar').onclick=startGroup;$('grupo-guardar').onclick=saveGroup;$('tsb-componente').addEventListener('change',loadSavedGroup);
+ for (const button of viewButtons) button.onclick = () => setView(button.dataset.vista);
+ function zoom(factor) {
+   camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
+   camera.updateProjectionMatrix();
+ }
+ $('modelo-zoom-in').onclick = () => zoom(1.25);
+ $('modelo-zoom-out').onclick = () => zoom(.8);
+ $('modelo-reset').onclick = () => setView('iso');
+ const canvas = renderer.domElement;
+ canvas.addEventListener('pointerdown', e => {
+   start = e.isPrimary && e.button === 0 ? {id:e.pointerId, x:e.clientX, y:e.clientY} : null;
+ });
+ canvas.addEventListener('pointermove', e => {
+   if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) start = null;
+ });
+ canvas.addEventListener('pointercancel', () => { start = null; });
+ canvas.addEventListener('pointerup', e => {
+   const clicked = start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 5;
+   start = null;
+   if (clicked) {
+     const hit = pointerHit(e);
+     if (hit) paint(hit);
+   }
+ });
 }
 })();

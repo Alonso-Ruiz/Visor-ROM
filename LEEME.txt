@@ -7,7 +7,7 @@ La vista satelital requiere Internet. Los polígonos y la biblioteca OpenLayers 
 El visor incluye 159 polígonos de lotes y capas complementarias de manzanas, submanzanas, áreas libres, áreas techadas, EPI y límite distrital. La cartografía cubre Torres de San Borja y Limatambo; no contiene el catastro completo del distrito.
 Los nombres Lote 001, etc. son identificadores visuales, no códigos catastrales oficiales. La superficie mostrada es un cálculo geométrico aproximado.
 
-Los lotes de Torres de San Borja abren el modelo 3D assets/modelo-tsb.glb. El panel incluye las paletas y condiciones de color definidas para las tipologías del PDF. La vista 3D permite seleccionar piezas para aplicar esos colores.
-Los lotes de Torres de Limatambo conservan su modelo integrado en data/modelo-limatambo.js.
+Para cargar los modelos GLB, sirva la carpeta por HTTP. Torres de San Borja utiliza assets/tsb y Limatambo utiliza los bloques 01, 04, 05, 06 y 07 de assets.
+En data/tsb-lotes.js se registran las manzanas y las correspondencias visuales entre lote y modelo. Cuando solo se identifica la manzana, el panel permite consultar sus modelos de referencia. En data/tsb-modelos.js cada GLB tiene su ficha, la página del PDF y los colores por componente. Un valor null indica una ficha pendiente de identificar.
 
 El mapa satelital inicia con 50% de transparencia. El relleno de los polígonos permanece fijo al 50%.
