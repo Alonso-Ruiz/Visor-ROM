@@ -47,3 +47,15 @@
 .modelo-vistas button{padding:4px 8px;font-size:12px;font-weight:600}
 .modelo-vistas button[aria-pressed="true"]{background:#006b53;color:#fff;border-color:#006b53}
 .modelo-navigation .modelo-controls button{width:32px;height:32px;box-shadow:none}
+
+.modelo-cubo{position:absolute;top:6px;right:6px;z-index:1;width:76px;height:66px;display:grid;place-items:center;perspective:260px;flex:none}
+#cubo-caras{width:40px;height:40px;position:relative;transform-style:preserve-3d}
+#cubo-caras button{position:absolute;inset:0;padding:0;border:1px solid #72a28e;border-radius:3px;background:#e3efe8;color:#174d39;font:bold 10px/1 sans-serif;cursor:pointer;backface-visibility:hidden}
+#cubo-caras button:hover,#cubo-caras button:focus-visible,#cubo-caras button[aria-pressed="true"]{background:#006b53;color:white}
+#cubo-caras [data-vista="frontal"]{transform:translateZ(20px)}
+#cubo-caras [data-vista="posterior"]{transform:rotateY(180deg) translateZ(20px)}
+#cubo-caras [data-vista="derecha"]{transform:rotateY(90deg) translateZ(20px)}
+#cubo-caras [data-vista="izquierda"]{transform:rotateY(-90deg) translateZ(20px)}
+#cubo-caras [data-vista="planta"]{transform:rotateX(90deg) translateZ(20px)}
+#cubo-caras [data-vista="inferior"]{transform:rotateX(-90deg) translateZ(20px)}
+.modelo-navigation .modelo-vistas{flex:1;min-width:125px}

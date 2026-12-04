@@ -8,30 +8,49 @@ let renderer,scene,camera,controls,current=null,selectedMesh=null,raycaster,mous
 
 const directions = {
   iso: [1, 1, 1], planta: [0, 1, 0], frontal: [0, 0, 1],
-  izquierda: [-1, 0, 0], derecha: [1, 0, 0]
+  izquierda: [-1, 0, 0], derecha: [1, 0, 0], posterior: [0, 0, -1], inferior: [0, -1, 0]
 };
 const viewButtons = modal.querySelectorAll('[data-vista]');
 const modelSize = new THREE.Vector3();
+const cube = $('cubo-caras');
+const vertical = new THREE.Vector3(0, 1, 0);
+let turn = null;
 
 // Las fachadas de Limatambo y de las dos variantes en esquina miran hacia -X en sus GLB.
 function viewAngle() {
   return !isTsb || modelKey === 'tsb-T3_C' || modelKey === 'tsb-T3_F' ? -Math.PI / 2 : 0;
 }
 
-function setView(view) {
+function setView(view, animate = false, resetZoom = !animate) {
   if (!current) return;
-  const axis = new THREE.Vector3(0, 1, 0);
-  const direction = new THREE.Vector3(...directions[view]).normalize().applyAxisAngle(axis, viewAngle());
-  camera.up.set(0, view === 'planta' ? 0 : 1, view === 'planta' ? -1 : 0).applyAxisAngle(axis, viewAngle());
+  const direction = new THREE.Vector3(...directions[view]).normalize().applyAxisAngle(vertical, viewAngle());
+  const up = vertical.clone();
+  if (view === 'planta' || view === 'inferior') up.set(0, 0, -direction.y).applyAxisAngle(vertical, viewAngle());
+  const rotation = new THREE.Matrix4().lookAt(direction, new THREE.Vector3(), up);
+  const target = new THREE.Quaternion().setFromRotationMatrix(rotation);
   const span = modelSize.length() || 1;
   camera.near = span / 1000;
   camera.far = 4 * span;
-  camera.position.copy(direction).multiplyScalar(2 * span);
-  camera.lookAt(0, 0, 0);
-  camera.updateMatrixWorld();
-  camera.zoom = 1;
-  resize();
+  if (resetZoom) camera.zoom = 1;
+  turn = { from: camera.quaternion.clone(), target, start: performance.now(), distance: 2 * span };
+  if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) updateTurn(turn.start + 900);
   for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.vista === view));
+}
+
+function updateTurn(now) {
+  if (!turn || !current) return;
+  const t = now >= turn.start + 900 ? 1 : Math.max(0, (now - turn.start) / 900);
+  camera.quaternion.copy(turn.from).slerp(turn.target, t * t * (3 - 2 * t));
+  camera.position.set(0, 0, turn.distance).applyQuaternion(camera.quaternion);
+  camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  camera.updateMatrixWorld();
+  frameModel(mount.clientWidth, mount.clientHeight);
+  // CSS invierte el eje Y respecto a Three.js.
+  const relative = camera.quaternion.clone().invert().multiply(new THREE.Quaternion().setFromAxisAngle(vertical, viewAngle()));
+  const matrix = new THREE.Matrix4().makeRotationFromQuaternion(relative).elements;
+  for (const i of [1, 4, 6, 9]) matrix[i] *= -1;
+  cube.style.transform = 'rotateX(-12deg) rotateY(-15deg) matrix3d(' + matrix.join(',') + ')';
+  if (t === 1) turn = null;
 }
 
 function setup(){
@@ -40,13 +59,16 @@ function setup(){
  renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.NoToneMapping;renderer.toneMappingExposure=1;mount.append(renderer.domElement);
  scene=new THREE.Scene();scene.background=new THREE.Color('#e6eee9');camera=new THREE.OrthographicCamera(-1,1,1,-1,.01,100000);camera.position.set(4,3,5);
  scene.add(new THREE.HemisphereLight(0xffffff,0x87968b,2));const key=new THREE.DirectionalLight(0xffffff,3);key.position.set(5,9,7);scene.add(key);const fill=new THREE.DirectionalLight(0xfff1db,1.5);fill.position.set(-6,4,-5);scene.add(fill);
- controls=new THREE.OrbitControls(camera,renderer.domElement);controls.enableRotate=false;controls.enablePan=false;controls.minZoom=.5;controls.maxZoom=5;raycaster=new THREE.Raycaster();mouse=new THREE.Vector2();renderer.setAnimationLoop(()=>{if(!modal.hidden){renderer.render(scene,camera)}});new ResizeObserver(resize).observe(mount);resize();wireControls();
+ controls=new THREE.OrbitControls(camera,renderer.domElement);controls.enableRotate=false;controls.enablePan=false;controls.minZoom=.5;controls.maxZoom=5;raycaster=new THREE.Raycaster();mouse=new THREE.Vector2();renderer.setAnimationLoop(()=>{if(!modal.hidden){updateTurn(performance.now());renderer.render(scene,camera)}});new ResizeObserver(resize).observe(mount);resize();wireControls();
 }
 function resize() {
   const width = mount.clientWidth, height = mount.clientHeight;
   if (!renderer || !width || !height) return;
   renderer.setSize(width, height, false);
-  if (!current) return;
+  frameModel(width, height);
+}
+function frameModel(width, height) {
+  if (!current || !width || !height) return;
   // Proyecta la caja del modelo sobre los dos ejes de la vista para encuadrarlo completo.
   const projectedSize = axis => {
     const v = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, axis);
@@ -141,7 +163,7 @@ function open(record, requestedModel) {
       } else {
         activePalette = window.TSB_MODELOS[key];
         modelKey = 'tsb-' + key;
-        url = 'assets/tsb/' + key + '.glb';
+        url = 'assets/modelos/tsb/' + key + '.glb';
         $('modelo-lote').textContent = record.title + ' · Bloque ' + key;
         const match = identified ? 'Correspondencia por huella en el plano ROM' : 'Modelo de referencia de la manzana';
         const sheet = activePalette ? 'Ficha ' + activePalette.name + ' (pág. ' + activePalette.page + ' del PDF)' : 'Ficha de color pendiente de identificar';
@@ -157,7 +179,7 @@ function open(record, requestedModel) {
     $('modelo-subtitulo').textContent = tipo ? 'Limatambo · Tipología ' + tipo + ' (estimada por ubicación)' : 'Limatambo · Tipología pendiente';
     if (bloque) {
       modelKey = 'bloque-' + bloque;
-      url = 'assets/bloque-' + bloque + '-limatambo.glb';
+      url = 'assets/modelos/limatambo/bloque-' + bloque + '-limatambo.glb';
       $('modelo-lote').textContent = record.title + ' · Bloque ' + bloque + ' (modelo de referencia)';
       const categories = window.LIMATAMBO_PALETAS[tipo];
       if (categories) activePalette = {categories, restrictions: []};
@@ -199,14 +221,14 @@ function resetPaint(){for(const [mesh,original] of originalMaterials){const chan
 function wireControls(){
  $('borrar-pintura').onclick=resetPaint;document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
  $('grupo-iniciar').onclick=startGroup;$('grupo-guardar').onclick=saveGroup;$('tsb-componente').addEventListener('change',loadSavedGroup);
- for (const button of viewButtons) button.onclick = () => setView(button.dataset.vista);
+ for (const button of viewButtons) button.onclick = () => setView(button.dataset.vista, true);
  function zoom(factor) {
    camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
    camera.updateProjectionMatrix();
  }
  $('modelo-zoom-in').onclick = () => zoom(1.25);
  $('modelo-zoom-out').onclick = () => zoom(.8);
- $('modelo-reset').onclick = () => setView('iso');
+ $('modelo-reset').onclick = () => setView('iso', true, true);
  const canvas = renderer.domElement;
  canvas.addEventListener('pointerdown', e => {
    start = e.isPrimary && e.button === 0 ? {id:e.pointerId, x:e.clientX, y:e.clientY} : null;
