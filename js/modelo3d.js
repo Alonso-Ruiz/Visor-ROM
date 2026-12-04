@@ -12,6 +12,7 @@ const directions = {
 };
 const viewButtons = modal.querySelectorAll('[data-vista]');
 const modelSize = new THREE.Vector3();
+const pan = new THREE.Vector2();
 const cube = $('cubo-caras');
 const vertical = new THREE.Vector3(0, 1, 0);
 let turn = null;
@@ -21,9 +22,9 @@ function viewAngle() {
   return !isTsb || modelKey === 'tsb-T3_C' || modelKey === 'tsb-T3_F' ? -Math.PI / 2 : 0;
 }
 
-function setView(view, animate = false, resetZoom = !animate) {
+function setView(view, animate = false, resetZoom = !animate, vector = directions[view]) {
   if (!current) return;
-  const direction = new THREE.Vector3(...directions[view]).normalize().applyAxisAngle(vertical, viewAngle());
+  const direction = new THREE.Vector3(...vector).normalize().applyAxisAngle(vertical, viewAngle());
   const up = vertical.clone();
   if (view === 'planta' || view === 'inferior') up.set(0, 0, -direction.y).applyAxisAngle(vertical, viewAngle());
   const rotation = new THREE.Matrix4().lookAt(direction, new THREE.Vector3(), up);
@@ -31,7 +32,10 @@ function setView(view, animate = false, resetZoom = !animate) {
   const span = modelSize.length() || 1;
   camera.near = span / 1000;
   camera.far = 4 * span;
-  if (resetZoom) camera.zoom = 1;
+  if (resetZoom) {
+    camera.zoom = 1;
+    pan.set(0, 0);
+  }
   turn = { from: camera.quaternion.clone(), target, start: performance.now(), distance: 2 * span };
   if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) updateTurn(turn.start + 900);
   for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.vista === view));
@@ -41,7 +45,12 @@ function updateTurn(now) {
   if (!turn || !current) return;
   const t = now >= turn.start + 900 ? 1 : Math.max(0, (now - turn.start) / 900);
   camera.quaternion.copy(turn.from).slerp(turn.target, t * t * (3 - 2 * t));
-  camera.position.set(0, 0, turn.distance).applyQuaternion(camera.quaternion);
+  applyOrientation(turn.distance);
+  if (t === 1) turn = null;
+}
+
+function applyOrientation(distance) {
+  camera.position.set(0, 0, distance).applyQuaternion(camera.quaternion);
   camera.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
   camera.updateMatrixWorld();
   frameModel(mount.clientWidth, mount.clientHeight);
@@ -50,7 +59,66 @@ function updateTurn(now) {
   const matrix = new THREE.Matrix4().makeRotationFromQuaternion(relative).elements;
   for (const i of [1, 4, 6, 9]) matrix[i] *= -1;
   cube.style.transform = 'rotateX(-12deg) rotateY(-15deg) matrix3d(' + matrix.join(',') + ')';
-  if (t === 1) turn = null;
+}
+
+function enableCubeDrag() {
+  const handle = cube.parentElement;
+  for (const face of cube.querySelectorAll('button')) {
+    const view = face.dataset.vista;
+    const label = face.textContent;
+    const normal = new THREE.Vector3(...directions[view]);
+    const up = view === 'planta' ? new THREE.Vector3(0, 0, -1) : vertical;
+    const right = new THREE.Vector3().crossVectors(up, normal);
+    face.replaceChildren();
+    for (const y of [1, 0, -1]) {
+      for (const x of [-1, 0, 1]) {
+        const zone = document.createElement('span');
+        if (x || y) {
+          zone.className = 'zona-angular';
+          const vector = normal.clone().addScaledVector(right, x).addScaledVector(up, y);
+          zone.onclick = event => {
+            event.stopPropagation();
+            setView(null, true, false, vector.toArray());
+          };
+        } else {
+          zone.className = 'zona-central';
+          zone.textContent = label;
+        }
+        face.append(zone);
+      }
+    }
+  }
+  let drag, moved = false;
+  handle.onpointerdown = event => {
+    if (!current || !event.isPrimary || event.button !== 0) return;
+    turn = null;
+    const direction = camera.position.clone().normalize().applyAxisAngle(vertical, -viewAngle());
+    drag = {
+      id: event.pointerId, x: event.clientX, y: event.clientY,
+      yaw: new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y - viewAngle(),
+      pitch: Math.asin(THREE.MathUtils.clamp(direction.y, -1, 1)),
+      distance: camera.position.length(), ring: event.target.classList.contains('cubo-aro')
+    };
+    moved = false;
+    event.target.setPointerCapture(event.pointerId);
+  };
+  handle.onpointermove = event => {
+    if (!drag || event.pointerId !== drag.id || !current) return;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (!moved && Math.hypot(dx, dy) < 4) return;
+    moved = true;
+    const yaw = drag.yaw - dx * 0.018;
+    const pitch = drag.ring ? drag.pitch : THREE.MathUtils.clamp(drag.pitch + dy * 0.018, -Math.PI / 2, Math.PI / 2);
+    camera.quaternion.setFromEuler(new THREE.Euler(-pitch, yaw + viewAngle(), 0, 'YXZ'));
+    applyOrientation(drag.distance);
+    for (const button of viewButtons) button.setAttribute('aria-pressed', 'false');
+  };
+  handle.onlostpointercapture = event => {
+    if (drag && drag.id === event.pointerId) drag = null;
+  };
+  handle.addEventListener('click', event => {
+    if (moved && event.detail) event.stopImmediatePropagation();
+  }, true);
 }
 
 function setup(){
@@ -76,10 +144,12 @@ function frameModel(width, height) {
   };
   const aspect = width / height;
   const halfHeight = Math.max(projectedSize(1), projectedSize(0) / aspect, .01) * .58;
-  camera.top = halfHeight;
-  camera.bottom = -halfHeight;
-  camera.right = halfHeight * aspect;
-  camera.left = -camera.right;
+  const limit = Math.max(0, 1 - 1 / camera.zoom);
+  pan.clampScalar(-limit, limit);
+  camera.top = halfHeight * (pan.y + 1);
+  camera.bottom = halfHeight * (pan.y - 1);
+  camera.right = halfHeight * aspect * (pan.x + 1);
+  camera.left = halfHeight * aspect * (pan.x - 1);
   camera.updateProjectionMatrix();
 }
 function disposeScene(root) {
@@ -219,12 +289,15 @@ function startGroup(){groupMode=true;groupMeshes.clear();$('grupo-iniciar').hidd
 function saveGroup(){groupMode=false;const ids=[...groupMeshes].map(mesh=>mesh.userData.paintIndex);localStorage.setItem(groupStorageKey(),JSON.stringify(ids));$('grupo-iniciar').hidden=false;$('grupo-guardar').hidden=true;$('grupo-ayuda').textContent=ids.length+' piezas guardadas para '+$('tsb-componente').value+'.';}
 function resetPaint(){for(const [mesh,original] of originalMaterials){const changed=Array.isArray(mesh.material)?mesh.material:[mesh.material];const base=Array.isArray(original)?original:[original];changed.forEach((m,i)=>{if(m!==base[i])m.dispose();});mesh.material=original;}originalMaterials.clear();$('pieza-seleccionada').textContent='Colores originales restaurados.';if(renderer&&scene)renderer.render(scene,camera);}
 function wireControls(){
+ enableCubeDrag();
+ const reframe = () => frameModel(mount.clientWidth, mount.clientHeight);
+ controls.addEventListener('change', reframe);
  $('borrar-pintura').onclick=resetPaint;document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
  $('grupo-iniciar').onclick=startGroup;$('grupo-guardar').onclick=saveGroup;$('tsb-componente').addEventListener('change',loadSavedGroup);
  for (const button of viewButtons) button.onclick = () => setView(button.dataset.vista, true);
  function zoom(factor) {
    camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
-   camera.updateProjectionMatrix();
+   reframe();
  }
  $('modelo-zoom-in').onclick = () => zoom(1.25);
  $('modelo-zoom-out').onclick = () => zoom(.8);
@@ -232,13 +305,24 @@ function wireControls(){
  const canvas = renderer.domElement;
  canvas.addEventListener('pointerdown', e => {
    start = e.isPrimary && e.button === 0 ? {id:e.pointerId, x:e.clientX, y:e.clientY} : null;
+   if (start && camera.zoom > 1) canvas.setPointerCapture(e.pointerId);
  });
  canvas.addEventListener('pointermove', e => {
-   if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) start = null;
+   if (!start || e.pointerId !== start.id) return;
+   const dx = e.clientX - start.x, dy = e.clientY - start.y;
+   if (!start.dragging && Math.hypot(dx, dy) <= 5) return;
+   start.dragging = true;
+   if (camera.zoom > 1) {
+     pan.x -= 2 * dx / (canvas.clientWidth * camera.zoom);
+     pan.y += 2 * dy / (canvas.clientHeight * camera.zoom);
+     reframe();
+   }
+   start.x = e.clientX;
+   start.y = e.clientY;
  });
  canvas.addEventListener('pointercancel', () => { start = null; });
  canvas.addEventListener('pointerup', e => {
-   const clicked = start && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 5;
+   const clicked = start && !start.dragging && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 5;
    start = null;
    if (clicked) {
      const hit = pointerHit(e);
