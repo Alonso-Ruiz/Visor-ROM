@@ -22,13 +22,17 @@ function viewAngle() {
   return !isTsb || modelKey === 'tsb-T3_C' || modelKey === 'tsb-T3_F' ? -Math.PI / 2 : 0;
 }
 
+let yaw = 0, pitch = 0;
+function orient(frontAngle, elevation, distance) {
+  yaw = THREE.MathUtils.clamp(frontAngle, -Math.PI / 2, Math.PI / 2);
+  pitch = THREE.MathUtils.clamp(elevation, -Math.PI / 2, Math.PI / 2);
+  camera.quaternion.setFromEuler(new THREE.Euler(-pitch, yaw + viewAngle(), 0, 'YXZ'));
+  applyOrientation(distance);
+}
+
 function setView(view, animate = false, resetZoom = !animate, vector = directions[view]) {
-  if (!current) return;
-  const direction = new THREE.Vector3(...vector).normalize().applyAxisAngle(vertical, viewAngle());
-  const up = vertical.clone();
-  if (view === 'planta' || view === 'inferior') up.set(0, 0, -direction.y).applyAxisAngle(vertical, viewAngle());
-  const rotation = new THREE.Matrix4().lookAt(direction, new THREE.Vector3(), up);
-  const target = new THREE.Quaternion().setFromRotationMatrix(rotation);
+  if (!current || vector[2] < 0) return;
+  const [x, y, z] = vector;
   const span = modelSize.length() || 1;
   camera.near = span / 1000;
   camera.far = 4 * span;
@@ -36,7 +40,7 @@ function setView(view, animate = false, resetZoom = !animate, vector = direction
     camera.zoom = 1;
     pan.set(0, 0);
   }
-  turn = { from: camera.quaternion.clone(), target, start: performance.now(), distance: 2 * span };
+  turn = { yaw, pitch, toYaw: Math.atan2(x, z), toPitch: Math.atan2(y, Math.hypot(x, z)), start: performance.now(), distance: 2 * span };
   if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) updateTurn(turn.start + 900);
   for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.vista === view));
 }
@@ -44,8 +48,8 @@ function setView(view, animate = false, resetZoom = !animate, vector = direction
 function updateTurn(now) {
   if (!turn || !current) return;
   const t = now >= turn.start + 900 ? 1 : Math.max(0, (now - turn.start) / 900);
-  camera.quaternion.copy(turn.from).slerp(turn.target, t * t * (3 - 2 * t));
-  applyOrientation(turn.distance);
+  const progress = t * t * (3 - 2 * t);
+  orient(THREE.MathUtils.lerp(turn.yaw, turn.toYaw, progress), THREE.MathUtils.lerp(turn.pitch, turn.toPitch, progress), turn.distance);
   if (t === 1) turn = null;
 }
 
@@ -92,11 +96,9 @@ function enableCubeDrag() {
   handle.onpointerdown = event => {
     if (!current || !event.isPrimary || event.button !== 0) return;
     turn = null;
-    const direction = camera.position.clone().normalize().applyAxisAngle(vertical, -viewAngle());
     drag = {
       id: event.pointerId, x: event.clientX, y: event.clientY,
-      yaw: new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y - viewAngle(),
-      pitch: Math.asin(THREE.MathUtils.clamp(direction.y, -1, 1)),
+      yaw, pitch,
       distance: camera.position.length(), ring: event.target.classList.contains('cubo-aro')
     };
     moved = false;
@@ -109,8 +111,7 @@ function enableCubeDrag() {
     moved = true;
     const yaw = drag.yaw - dx * 0.018;
     const pitch = drag.ring ? drag.pitch : THREE.MathUtils.clamp(drag.pitch + dy * 0.018, -Math.PI / 2, Math.PI / 2);
-    camera.quaternion.setFromEuler(new THREE.Euler(-pitch, yaw + viewAngle(), 0, 'YXZ'));
-    applyOrientation(drag.distance);
+    orient(yaw, pitch, drag.distance);
     for (const button of viewButtons) button.setAttribute('aria-pressed', 'false');
   };
   handle.onlostpointercapture = event => {
@@ -470,17 +471,23 @@ function wireControls(){
  const canvas = renderer.domElement;
  canvas.addEventListener('pointerdown', e => {
    start = e.isPrimary && e.button === 0 ? {id:e.pointerId, x:e.clientX, y:e.clientY} : null;
-   if (start && camera.zoom > 1) canvas.setPointerCapture(e.pointerId);
+   if (start && current) {
+     turn = null;
+     canvas.setPointerCapture(e.pointerId);
+   }
  });
  canvas.addEventListener('pointermove', e => {
-   if (!start || e.pointerId !== start.id) return;
+   if (!current || !start || e.pointerId !== start.id) return;
    const dx = e.clientX - start.x, dy = e.clientY - start.y;
    if (!start.dragging && Math.hypot(dx, dy) <= 5) return;
    start.dragging = true;
-   if (camera.zoom > 1) {
+   if (e.shiftKey && camera.zoom > 1) {
      pan.x -= 2 * dx / (canvas.clientWidth * camera.zoom);
      pan.y += 2 * dy / (canvas.clientHeight * camera.zoom);
      reframe();
+   } else {
+     orient(yaw - dx * 0.009, pitch + dy * 0.009, camera.position.length());
+     for (const button of viewButtons) button.setAttribute('aria-pressed', 'false');
    }
    start.x = e.clientX;
    start.y = e.clientY;
