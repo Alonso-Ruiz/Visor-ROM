@@ -126,7 +126,7 @@ function setup(){
  renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
  renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.NoToneMapping;renderer.toneMappingExposure=1;mount.append(renderer.domElement);
  scene=new THREE.Scene();scene.background=new THREE.Color('#e6eee9');camera=new THREE.OrthographicCamera(-1,1,1,-1,.01,100000);camera.position.set(4,3,5);
- scene.add(new THREE.HemisphereLight(0xffffff,0x87968b,2));const key=new THREE.DirectionalLight(0xffffff,3);key.position.set(5,9,7);scene.add(key);const fill=new THREE.DirectionalLight(0xfff1db,1.5);fill.position.set(-6,4,-5);scene.add(fill);
+ scene.add(new THREE.HemisphereLight(0xffffff,0x87968b,0.9));const key=new THREE.DirectionalLight(0xffffff,1.25);key.position.set(5,9,7);scene.add(key);const fill=new THREE.DirectionalLight(0xfff1db,0.25);fill.position.set(-6,4,-5);scene.add(fill);
  controls=new THREE.OrbitControls(camera,renderer.domElement);controls.enableRotate=false;controls.enablePan=false;controls.minZoom=.5;controls.maxZoom=5;raycaster=new THREE.Raycaster();mouse=new THREE.Vector2();renderer.setAnimationLoop(()=>{if(!modal.hidden){updateTurn(performance.now());renderer.render(scene,camera)}});new ResizeObserver(resize).observe(mount);resize();wireControls();
 }
 function resize() {
@@ -186,8 +186,132 @@ function fillSelect(select,values){select.replaceChildren();for(const value of v
 let activePalette;
 function updateTsbPalette(){const type=activePalette;const category=$('tsb-componente').value;const entries=(type.categories[category]||'').split(';').filter(Boolean).map(item=>{const [code,name,hex]=item.split('|');return {code,name,hex};});const grid=$('tsb-colors');grid.replaceChildren();selectedPaletteEntry=null;$('tsb-selected-color').textContent='';for(const entry of entries){const button=document.createElement('button');button.type='button';button.className='tsb-color-swatch';button.setAttribute('aria-label',entry.code+' '+entry.name);button.title=entry.code+' · '+entry.name;const chip=document.createElement('span');chip.className='tsb-color-chip';chip.style.backgroundColor=entry.hex;const label=document.createElement('span');label.className='tsb-color-label';label.innerHTML='<strong>'+entry.code+'</strong>'+entry.name;button.append(chip,label);button.onclick=()=>{selectedPaletteEntry=entry;grid.querySelectorAll('.tsb-color-swatch').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));button.setAttribute('aria-pressed','true');$('tsb-selected-color').textContent=entry.code+' · '+entry.name;};grid.append(button);}const list=$('tsb-condiciones');list.replaceChildren();for(const text of type.restrictions){const li=document.createElement('li');li.textContent=text;list.append(li);}}
 function updateTsbComponents(){fillSelect($('tsb-componente'),Object.keys(activePalette.categories));updateTsbPalette();}
-function prepareTsbControls(){$('tsb-componente').onchange=()=>{updateTsbPalette();if(selectedMesh){const materials=Array.isArray(selectedMesh.material)?selectedMesh.material:[selectedMesh.material];$('pieza-seleccionada').textContent=`Componente elegido: ${$('tsb-componente').value} · pieza resaltada: ${selectedMesh.name||'componente'}`;renderer.render(scene,camera);}else $('pieza-seleccionada').textContent=`Componente elegido: ${$('tsb-componente').value}. Selecciona esa parte en el modelo para resaltarla y pintarla.`;};updateTsbComponents();}
-function fitModel(gltf,request){if(modal.hidden||request!==generation){disposeScene(gltf.scene);return;}current=gltf.scene;meshByIndex=[];current.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.userData.paintIndex=meshByIndex.length;meshByIndex.push(o);}});const bounds=new THREE.Box3().setFromObject(current);const center=bounds.getCenter(new THREE.Vector3());bounds.getSize(modelSize);current.position.sub(center);scene.add(current);setView('iso');$('modelo-loading').hidden=true;loadSavedGroup();}
+function prepareTsbControls() {
+  $('tsb-componente').onchange = () => {
+    groupMode = false;
+    groupMeshes.clear();
+    $('grupo-iniciar').hidden = false;
+    $('grupo-guardar').hidden = true;
+    selectedMesh = null;
+    updateTsbPalette();
+    loadSavedGroup();
+    $('pieza-seleccionada').textContent = '';
+  };
+  updateTsbComponents();
+}
+// Peldaños y descansos de los tres accesos en el GLB de Limatambo 04.
+function isAccessStair(mesh) {
+  return modelKey === 'bloque-04' && /^3DGeom-(?:[1-9]|1[0-2])$/.test(mesh.userData.name);
+}
+
+// Caras de muro verificadas en el GLB 04. El mismo material claro aparece en losas.
+const complementaryWalls04 = new Set([15,20,22,25,27,60,86,117,119,170,183,226,250,257,260,263,264,266,273,274,276,280,287,291,294,295,314,455,457,459]);
+
+function component04(mesh) {
+  if (isAccessStair(mesh)) return 'Escaleras de acceso';
+  const material = mesh.userData.paintMaterial;
+  if (material === 2) return 'Muros principales';
+  if (material === 4) return 'Carpintería metálica';
+  const id = Number(mesh.userData.name?.replace(/^3DGeom-/, ''));
+  if (material === 3 && complementaryWalls04.has(id)) return 'Muros complementarios';
+  return null;
+}
+
+// Las dimensiones están en metros y en los ejes del edificio, después de aplicar las transformaciones del GLB.
+function classifySurface(key, name, size, categories) {
+  const tall = size.y > 1.35;
+  const width = Math.max(size.x, size.z);
+  const thin = Math.min(size.x, size.z);
+  const first = (...labels) => labels.find(label => Object.hasOwn(categories, label));
+  if (/glass/i.test(name)) return null;
+  if (key === 'bloque-02' && /grass/i.test(name)) return first('Jardineras');
+  if (/grass|gravel/i.test(name)) return null;
+  if (key === 'bloque-03') {
+    if (name === '<auto>23' && tall) return first('Muros complementarios');
+    if (name === '<auto>24' && tall) return first('Muros principales');
+    if (name === '<auto>13' && size.y > 0.95 && thin < 0.12 && width < 2.2) return first('Carpintería metálica');
+    if (name === '[Color M09]') return first('Carpintería metálica');
+    if (/concrete weathered/i.test(name) && size.y > 0.35 && size.y < 2.4 && width < 5) return first('Escaleras de acceso y jardineras');
+  }
+  if (/aluminio ventanas|aluminium satin/i.test(name)) return first('Carpintería metálica', 'Marcos de ventanas y mamparas');
+  if (/flooring laminate/i.test(name) && tall && thin < 0.3 && width < 2) return first('Carpintería de madera');
+  if (/bricks simple/i.test(name) && tall) return first('Muros de ladrillo', 'Muros', 'Muros principales');
+  if (/wall paint bumpy/i.test(name) && tall) return first('Muros complementarios');
+  if (/metal corrugated/i.test(name) && size.y < width) return first('Cubierta');
+  if (/pavers|asphalt/i.test(name) && size.y < 0.4) return first('Piso exterior', 'Pisos exteriores');
+  if (key.startsWith('tsb-T1_')) {
+    if (name === '<auto>36' && size.y > 0.1 && size.y < 0.45 && width > 2) return first('Franjas de losa');
+    if (name === '<auto>20' && size.y < 0.35 && thin > 5) return first('Pisos exteriores');
+    if (['<auto>30','<auto>33'].includes(name) && tall && size.y < 2.7 && width < 1.3 && thin < 0.3) return first('Carpintería de madera');
+  }
+  if (key.startsWith('tsb-T2_') && tall && thin < 0.5 && width > 1.2) {
+    if (name === '<auto>21') return first('Muros destacados');
+    if (name.startsWith('TSB-C27_')) return first('Muros complementarios');
+  }
+  if (key.startsWith('tsb-T3_') && name === '[0018_Brown]' && width < 0.5 && size.y < 0.5) return first('Celosías');
+  if (/^tsb-T6_[ABC]$/.test(key) && tall) {
+    if (name === '[Color F06]' && width < 1.5) return first('Franjas verticales');
+    if (name === '[Color A04]') return first('Muros complementarios');
+  }
+  if (key === 'bloque-02') {
+    if (name === '<auto>23') return first('Muros complementarios');
+    if (name === '<auto>39') return first('Muros principales');
+    if (name === '[Grass Light Green]') return first('Jardineras');
+    if (name === '[Color M09]' || name === '[Color C08]' || /aluminio ventanas/i.test(name)) return first('Carpintería metálica');
+  }
+  if (key === 'bloque-01') {
+    if (size.y > 10 && width < 0.55 && ['<auto>23','<auto>39'].includes(name)) return first('Vigas y columnas');
+    if (name === '<auto>39' && thin < 0.4 && width > 3 && (size.y < 0.6 || size.y > 10)) return first('Vigas y columnas');
+    if (name === '<auto>23' && size.x >= 0.95 && size.x < 1.4 && size.z > 3.4 && size.y < 1.2) return first('Circulación adosada');
+    if (name === '<auto>23' && tall && width < 4 && width > 0.6) return first('Muros principales');
+    if (!name && size.x < 0.15 && size.y > 0.45 && size.y < 2.6 && size.z > 0.65 && size.z < 1.6) return first('Carpintería metálica');
+  }
+  return undefined;
+}
+
+// Identificadores originales del GLB, antes de centrar el modelo en la escena.
+const surfaces05 = new Map();
+for (const [category, ids] of [
+  ['Muros principales', [209, 306, 1169, 1815]],
+  ['Muros complementarios', [57, 176, 369, 1197, 1264, 1269, 1905]],
+  ['Zócalo y circulaciones', [91, 210, 266, 267, 308, 314, 320, 321, 333, 368, 1198, 1200, 1233, 1234, 1267, 1278, 1282, 1316, 1346, 1444, 1446, 1447, 1469, 1470, 1491]]
+]) {
+  for (const id of ids) surfaces05.set('3DGeom-' + id, category);
+}
+
+// Ensamblajes de los pasamanos, montantes y descansos de ambas escaleras.
+const stairRails05 = new Set([433, 2416, 2495, 2522, 2586, 2593, 2760, 2822,
+  2988, 3049, 3052, 3113, 3118, 3125, 3186, 3193]);
+
+function component05(mesh, associations) {
+  const component = surfaces05.get(mesh.userData.name);
+  if (component) return component;
+  if (mesh.userData.paintMaterial !== 0) return null;
+  for (let part = mesh; part; part = part.parent) {
+    const source = associations.get(part);
+    if (source?.type === 'nodes' && stairRails05.has(source.index)) return 'Barandas de escalera';
+  }
+  return 'Carpintería metálica';
+}
+function fitModel(gltf,request){if(modal.hidden||request!==generation){disposeScene(gltf.scene);return;}current=gltf.scene;meshByIndex=[];current.updateMatrixWorld(true);current.traverse(o=>{if(o.isMesh){
+    const source = gltf.parser.associations.get(o.material);
+    if (source?.type === 'materials') {
+      o.userData.paintMaterial = source.index;
+    }
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    const worldBounds = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+    o.userData.paintSize = worldBounds.getSize(new THREE.Vector3()).toArray();
+    if (modelKey === 'bloque-04') {
+      o.userData.paintComponent = component04(o);
+    } else if (modelKey === 'bloque-05') {
+      o.userData.paintComponent = component05(o, gltf.parser.associations);
+    } else if (activePalette) {
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      const size = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld).getSize(new THREE.Vector3());
+      const name = gltf.parser.json.materials?.[o.userData.paintMaterial]?.name || '';
+      o.userData.paintComponent = classifySurface(modelKey, name, size, activePalette.categories);
+    }
+  o.castShadow=true;o.receiveShadow=true;o.userData.paintIndex=meshByIndex.length;meshByIndex.push(o);}});const bounds=new THREE.Box3().setFromObject(current);const center=bounds.getCenter(new THREE.Vector3());bounds.getSize(modelSize);current.position.sub(center);scene.add(current);setView('iso');$('modelo-loading').hidden=true;loadSavedGroup();}
 function open(record, requestedModel) {
   const request = ++generation;
   isTsb = Boolean(record.isTsbLot);
@@ -245,14 +369,16 @@ function open(record, requestedModel) {
     }
   } else {
     const tipo = record.tipo;
-    const bloque = {A:'01', D:'04', E:'05', F:'06', G:'07'}[tipo];
+    const bloque = {A:'02', B:'03', C:'07', D:'04', E:'01', F:'06', G:'05'}[tipo];
     $('modelo-subtitulo').textContent = tipo ? 'Limatambo · Tipología ' + tipo + ' (estimada por ubicación)' : 'Limatambo · Tipología pendiente';
     if (bloque) {
       modelKey = 'bloque-' + bloque;
       url = 'assets/modelos/limatambo/bloque-' + bloque + '-limatambo.glb';
       $('modelo-lote').textContent = record.title + ' · Bloque ' + bloque + ' (modelo de referencia)';
-      const categories = window.LIMATAMBO_PALETAS[tipo];
-      if (categories) activePalette = {categories, restrictions: []};
+      const ficha = bloque === '01' ? 'E' : tipo;
+      $('modelo-subtitulo').textContent += ' · Ficha del modelo ' + ficha;
+      const categories = window.LIMATAMBO_PALETAS[ficha];
+      if (categories) activePalette = {name: ficha, categories, restrictions: []};
     } else {
       loading.textContent = tipo ? 'Modelo 3D pendiente para la tipología ' + tipo : 'Sin coincidencia suficiente en el plano de tipologías.';
     }
@@ -261,8 +387,8 @@ function open(record, requestedModel) {
   $('tsb-paint-tools').hidden = !activePalette;
   modal.querySelector('.modelo-help').hidden = !activePalette;
   if (activePalette) {
-    $('tsb-paint-tools').querySelector('h3').textContent = isTsb ? 'Paleta permitida · Ficha ' + activePalette.name : 'Paleta permitida · Limatambo ' + record.tipo;
-    $('tsb-paint-tools').querySelector('p').textContent = 'Elige un componente y un color. Haz clic en la pieza que quieras pintar.';
+    $('tsb-paint-tools').querySelector('h3').textContent = isTsb ? 'Paleta permitida · Ficha ' + activePalette.name : 'Paleta permitida · Limatambo ' + activePalette.name;
+    $('tsb-paint-tools').querySelector('p').textContent = 'Elige un componente y un color. Para piezas sin identificar, define y guarda primero su conjunto.';
     $('pieza-seleccionada').textContent = '';
     prepareTsbControls();
   }
@@ -282,8 +408,47 @@ function close(){if(modal.hidden)return false;modal.hidden=true;++generation;doc
 $('cerrar-modelo').onclick=close;
 window.abrirModelo3D=open;window.cerrarModelo3D=close;
 function pointerHit(e){const rect=renderer.domElement.getBoundingClientRect();mouse.x=(e.clientX-rect.left)/rect.width*2-1;mouse.y=-((e.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(mouse,camera);return raycaster.intersectObjects(current?.children||[],true).find(hit=>hit.object.isMesh);}
-function paint(hit){if(!activePalette)return;selectedMesh=hit.object;if(groupMode){if(groupMeshes.has(selectedMesh))groupMeshes.delete(selectedMesh);else groupMeshes.add(selectedMesh);$('grupo-ayuda').textContent=groupMeshes.size+' piezas marcadas. Pulsa Guardar conjunto.';renderer.render(scene,camera);return;}const key=groupStorageKey(),saved=JSON.parse(localStorage.getItem(key)||'[]'),targets=saved.length?saved.map(i=>meshByIndex[i]).filter(Boolean):[selectedMesh];if(!selectedPaletteEntry){$('pieza-seleccionada').textContent='Elige un color antes de pintar.';return;}for(const mesh of targets){let mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];if(!originalMaterials.has(mesh)){originalMaterials.set(mesh,mesh.material);mats=mats.map(m=>m.clone());mesh.material=Array.isArray(mesh.material)?mats:mats[0];}mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];const painted=mats.map(source=>{const m=new THREE.MeshBasicMaterial({color:selectedPaletteEntry.hex,side:source.side,transparent:source.transparent,opacity:source.opacity,depthWrite:source.depthWrite});m.color.convertSRGBToLinear();m.toneMapped=false;return m;});mesh.material=Array.isArray(mesh.material)?painted:painted[0];} $('pieza-seleccionada').textContent=`${targets.length} piezas pintadas · ${$('tsb-componente').value} · ${selectedPaletteEntry.code}`;renderer.render(scene,camera);}
-function groupStorageKey(){return 'visor-rom:'+modelKey+':'+$('tsb-componente').value;}
+function paint(hit) {
+  if (!activePalette) return;
+  selectedMesh = hit.object;
+  const category = $('tsb-componente').value;
+  const component = selectedMesh.userData.paintComponent;
+  const saved = savedIndices(category);
+  const restricted = modelKey === 'bloque-03' || modelKey === 'bloque-05';
+  if ((restricted || (!groupMode && component)) && component !== category) {
+    $('pieza-seleccionada').textContent = 'Esta pieza no pertenece a ' + category + '.';
+    return;
+  }
+  if (groupMode) {
+    if (groupMeshes.has(selectedMesh)) groupMeshes.delete(selectedMesh);
+    else groupMeshes.add(selectedMesh);
+    $('grupo-ayuda').textContent = groupMeshes.size + ' piezas marcadas. Pulsa Guardar conjunto.';
+    renderer.render(scene,camera);
+    return;
+  }
+  if (!selectedPaletteEntry) {
+    $('pieza-seleccionada').textContent = 'Elige un color antes de pintar.';
+    return;
+  }
+  let targets;
+  if (restricted) {
+    targets = meshByIndex.filter(piece => piece.userData.paintComponent === category);
+  } else if (saved.length) {
+    targets = saved.map(index => meshByIndex[index]).filter(Boolean);
+  } else if (component === category) {
+    targets = meshByIndex.filter(piece => piece.userData.paintComponent === category);
+  } else {
+    targets = [selectedMesh];
+  }
+for(const mesh of targets){let mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];if(!originalMaterials.has(mesh)){originalMaterials.set(mesh,mesh.material);mats=mats.map(m=>m.clone());mesh.material=Array.isArray(mesh.material)?mats:mats[0];}mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];const painted=mats.map(source=>{const m=new THREE.MeshBasicMaterial({color:selectedPaletteEntry.hex,side:source.side,transparent:source.transparent,opacity:source.opacity,depthWrite:source.depthWrite});m.color.convertSRGBToLinear();m.toneMapped=false;return m;});mesh.material=Array.isArray(mesh.material)?painted:painted[0];} $('pieza-seleccionada').textContent=`${targets.length} piezas pintadas · ${$('tsb-componente').value} · ${selectedPaletteEntry.code}`;renderer.render(scene,camera);}
+function groupStorageKey(category = $('tsb-componente').value) {
+  // Los conjuntos antiguos de otros modelos se guardaron sin validar el componente.
+  const prefix = modelKey === 'bloque-04' ? 'visor-rom:' : 'visor-rom:componentes:';
+  return prefix + modelKey + ':' + category;
+}
+function savedIndices(category) {
+  return JSON.parse(localStorage.getItem(groupStorageKey(category)) || '[]');
+}
 function loadSavedGroup(){groupMeshes.clear();const ids=JSON.parse(localStorage.getItem(groupStorageKey())||'[]');ids.forEach(i=>{if(meshByIndex[i])groupMeshes.add(meshByIndex[i]);});if($('grupo-ayuda'))$('grupo-ayuda').textContent=ids.length?ids.length+' piezas guardadas en este componente.':'Selecciona las piezas que pertenecen a este componente.';}
 function startGroup(){groupMode=true;groupMeshes.clear();$('grupo-iniciar').hidden=true;$('grupo-guardar').hidden=false;$('grupo-ayuda').textContent='Haz clic en cada pieza del modelo para añadirla o quitarla del conjunto.';}
 function saveGroup(){groupMode=false;const ids=[...groupMeshes].map(mesh=>mesh.userData.paintIndex);localStorage.setItem(groupStorageKey(),JSON.stringify(ids));$('grupo-iniciar').hidden=false;$('grupo-guardar').hidden=true;$('grupo-ayuda').textContent=ids.length+' piezas guardadas para '+$('tsb-componente').value+'.';}
@@ -293,7 +458,7 @@ function wireControls(){
  const reframe = () => frameModel(mount.clientWidth, mount.clientHeight);
  controls.addEventListener('change', reframe);
  $('borrar-pintura').onclick=resetPaint;document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
- $('grupo-iniciar').onclick=startGroup;$('grupo-guardar').onclick=saveGroup;$('tsb-componente').addEventListener('change',loadSavedGroup);
+ $('grupo-iniciar').onclick=startGroup;$('grupo-guardar').onclick=saveGroup;
  for (const button of viewButtons) button.onclick = () => setView(button.dataset.vista, true);
  function zoom(factor) {
    camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
