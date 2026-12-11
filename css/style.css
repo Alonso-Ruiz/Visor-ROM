@@ -35,7 +35,6 @@
 .modal-3d-card{height:50vh;height:50dvh;top:25vh;top:25dvh;border-radius:18px 0 0 18px}@media(max-width:700px){.modal-3d-card{height:50vh;height:50dvh;top:25vh;top:25dvh;border-radius:16px 0 0 16px}}
 .modal-3d-card{top:0;height:100vh;height:100dvh;width:min(60vw,1100px);max-height:100dvh;border-radius:18px 0 0 18px}@media(max-width:900px){.modal-3d-card{width:68vw}}@media(max-width:700px){.modal-3d-card{top:0;width:100vw;height:100vh;height:100dvh;border-radius:0}}
 @media(max-width:896px){#title-container,body.mobile-anexos-open #title-container{display:none!important}}
-.group-paint-tools{display:grid;gap:6px;margin-top:10px}.group-paint-tools button{width:100%;padding:9px;border:1px solid #cbded3;border-radius:8px;background:#edf6f1;color:#175c45;font-weight:700;cursor:pointer}.group-paint-tools small{color:#64776c;font-size:10px;line-height:1.4}
 
 #tsb-modelos-panel{margin-top:12px}
 
@@ -74,3 +73,45 @@
 #cubo-caras .zona-angular:hover{background:#efa947;border-radius:2px}
 .cubo-dorso{position:absolute;inset:0;border:1px solid #72a28e;border-radius:3px;background:#c9ded3;transform:rotateY(180deg) translateZ(20px);backface-visibility:hidden}
 #cubo-caras::after{content:"";position:absolute;inset:0;border:1px solid #72a28e;border-radius:3px;background:#c9ded3;transform:rotateX(-90deg) translateZ(20px);backface-visibility:hidden;pointer-events:none}
+
+/* Controles del panel de fachada */
+.mobile-panel-switch {display:none}
+@media(max-width:700px) {
+  .modelo-cubo {display:none!important}
+  .modal-3d-body {grid-template-rows:minmax(120px,35dvh) minmax(0,1fr)}
+  .modelo-info {min-width:0;padding:12px;overflow:auto}
+  .mobile-panel-switch {display:flex;gap:4px;padding:3px;background:#e6eee9;border-radius:9px;margin-bottom:8px}
+  .mobile-panel-switch button {flex:1;border:0;background:transparent;color:#265449;padding:9px;border-radius:7px;font:inherit;font-weight:600;cursor:pointer}
+  .mobile-panel-switch button[aria-pressed=true] {background:white;box-shadow:0 1px 3px #1234}
+  .modelo-info:not(.show-info) #ficha-lote,.modelo-info.show-info #tsb-paint-tools {display:none}
+  #tsb-paint-tools {margin-top:0;padding:10px}
+  #tsb-paint-tools > p:first-of-type,#tsb-componente {display:none}
+  #ficha-lote .modelo-kicker {font-size:.86rem;letter-spacing:.08em}
+  #modelo-props dt,#modelo-props dd {font-size:1rem;line-height:1.45}
+  .tsb-colors,.tsb-color-grid {min-width:0}
+}
+
+#tsb-componente {display:none}
+  #selector-componente {display:block;min-width:0;border:1px solid #c8dbd1;border-radius:9px;background:white}
+  #selector-componente summary {cursor:pointer;padding:10px 16px;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px}
+  #selector-componente summary::-webkit-details-marker {display:none}
+  #selector-componente summary::after {content:'';width:8px;height:8px;border:solid #356354;border-width:0 1.5px 1.5px 0;transform:rotate(45deg);flex:none;transition:transform .18s ease}
+  #selector-componente[open] summary::after {transform:rotate(225deg)}
+  #selector-componente > div {max-height:24dvh;overflow:auto;border-top:1px solid #dae6de}
+  #selector-componente button {display:block;width:100%;text-align:left;white-space:normal;padding:10px 16px;background:white;color:#214c40;font:inherit;border:0;cursor:pointer}
+  #selector-componente button:is(:focus,:hover) {background:#e6f2ec}
+
+@media(prefers-reduced-motion:reduce){#selector-componente summary::after{transition:none}}
+
+@media (min-width: 701px) {
+  #selector-componente summary,
+  #selector-componente button {
+    font-size: 14px;
+    line-height: 1.35;
+    padding: 6px 12px;
+  }
+  #selector-componente summary::after {
+    width: 6px;
+    height: 6px;
+  }
+}

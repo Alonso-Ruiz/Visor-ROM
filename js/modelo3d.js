@@ -4,7 +4,7 @@ const THREE=window.THREE;
 const $=id=>document.getElementById(id);
 const modal=$('modal-modelo'),mount=$('modelo-canvas'),loader=new THREE.GLTFLoader();
 
-let renderer,scene,camera,controls,current=null,selectedMesh=null,raycaster,mouse,originalMaterials=new Map(),generation=0,isTsb=false,start=null,selectedPaletteEntry=null,modelKey='tsb',groupMode=false,groupMeshes=new Set(),meshByIndex=[];
+let renderer,scene,camera,controls,current=null,originalMaterials=new Map(),generation=0,isTsb=false,start=null,selectedPaletteEntry=null,modelKey='tsb',meshByIndex=[];
 
 const directions = {
   iso: [1, 1, 1], planta: [0, 1, 0], frontal: [0, 0, 1],
@@ -128,7 +128,7 @@ function setup(){
  renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.outputEncoding=THREE.sRGBEncoding;renderer.toneMapping=THREE.NoToneMapping;renderer.toneMappingExposure=1;mount.append(renderer.domElement);
  scene=new THREE.Scene();scene.background=new THREE.Color('#e6eee9');camera=new THREE.OrthographicCamera(-1,1,1,-1,.01,100000);camera.position.set(4,3,5);
  scene.add(new THREE.HemisphereLight(0xffffff,0x87968b,0.9));const key=new THREE.DirectionalLight(0xffffff,1.25);key.position.set(5,9,7);scene.add(key);const fill=new THREE.DirectionalLight(0xfff1db,0.25);fill.position.set(-6,4,-5);scene.add(fill);
- controls=new THREE.OrbitControls(camera,renderer.domElement);controls.enableRotate=false;controls.enablePan=false;controls.minZoom=.5;controls.maxZoom=5;raycaster=new THREE.Raycaster();mouse=new THREE.Vector2();renderer.setAnimationLoop(()=>{if(!modal.hidden){updateTurn(performance.now());renderer.render(scene,camera)}});new ResizeObserver(resize).observe(mount);resize();wireControls();
+ controls=new THREE.OrbitControls(camera,renderer.domElement);controls.enableRotate=false;controls.enablePan=false;controls.minZoom=.5;controls.maxZoom=5;renderer.setAnimationLoop(()=>{if(!modal.hidden){updateTurn(performance.now());renderer.render(scene,camera)}});new ResizeObserver(resize).observe(mount);resize();wireControls();
 }
 function resize() {
   const width = mount.clientWidth, height = mount.clientHeight;
@@ -179,23 +179,51 @@ function clearModel() {
     disposeScene(current);
   }
   current = null;
-  selectedMesh = null;
+
   meshByIndex = [];
-  groupMeshes.clear();
+
 }
 function fillSelect(select,values){select.replaceChildren();for(const value of values){const option=document.createElement('option');option.value=value;option.textContent=value;select.append(option);}}
 let activePalette;
-function updateTsbPalette(){const type=activePalette;const category=$('tsb-componente').value;const entries=(type.categories[category]||'').split(';').filter(Boolean).map(item=>{const [code,name,hex]=item.split('|');return {code,name,hex};});const grid=$('tsb-colors');grid.replaceChildren();selectedPaletteEntry=null;$('tsb-selected-color').textContent='';for(const entry of entries){const button=document.createElement('button');button.type='button';button.className='tsb-color-swatch';button.setAttribute('aria-label',entry.code+' '+entry.name);button.title=entry.code+' · '+entry.name;const chip=document.createElement('span');chip.className='tsb-color-chip';chip.style.backgroundColor=entry.hex;const label=document.createElement('span');label.className='tsb-color-label';label.innerHTML='<strong>'+entry.code+'</strong>'+entry.name;button.append(chip,label);button.onclick=()=>{selectedPaletteEntry=entry;grid.querySelectorAll('.tsb-color-swatch').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));button.setAttribute('aria-pressed','true');$('tsb-selected-color').textContent=entry.code+' · '+entry.name;};grid.append(button);}const list=$('tsb-condiciones');list.replaceChildren();for(const text of type.restrictions){const li=document.createElement('li');li.textContent=text;list.append(li);}}
-function updateTsbComponents(){fillSelect($('tsb-componente'),Object.keys(activePalette.categories));updateTsbPalette();}
+function updateTsbPalette(){const type=activePalette;const category=$('tsb-componente').value;const entries=(type.categories[category]||'').split(';').filter(Boolean).map(item=>{const [code,name,hex]=item.split('|');return {code,name,hex};});const grid=$('tsb-colors');grid.replaceChildren();selectedPaletteEntry=null;$('tsb-selected-color').textContent='';for(const entry of entries){const button=document.createElement('button');button.type='button';button.className='tsb-color-swatch';button.setAttribute('aria-label',entry.code+' '+entry.name);button.title=entry.code+' · '+entry.name;const chip=document.createElement('span');chip.className='tsb-color-chip';chip.style.backgroundColor=entry.hex;const label=document.createElement('span');label.className='tsb-color-label';label.innerHTML='<strong>'+entry.code+'</strong>'+entry.name;button.append(chip,label);button.onclick=()=>{selectedPaletteEntry=entry;grid.querySelectorAll('.tsb-color-swatch').forEach(item=>item.setAttribute('aria-pressed',String(item===button)));button.setAttribute('aria-pressed','true');$('tsb-selected-color').textContent=entry.code+' · '+entry.name;if(current) paintCategory(category,entry);};grid.append(button);}const list=$('tsb-condiciones');list.replaceChildren();for(const text of type.restrictions){const li=document.createElement('li');li.textContent=text;list.append(li);}}
+const componentMenu = $('selector-componente');
+function updateTsbComponents() {
+  const select = $('tsb-componente');
+  const categories = Object.keys(activePalette.categories);
+  fillSelect(select, categories);
+  componentMenu.open = false;
+  componentMenu.querySelector('summary').textContent = select.value;
+  componentMenu.querySelector('div').replaceChildren(...categories.map(category => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = category;
+    button.onclick = () => {
+      select.value = category;
+      select.dispatchEvent(new Event('change'));
+      componentMenu.open = false;
+      componentMenu.querySelector('summary').focus();
+    };
+    return button;
+  }));
+  updateTsbPalette();
+}
+function showLotInfo(show) {
+  modal.querySelector('.modelo-info').classList.toggle('show-info', show);
+  $('ver-ficha').setAttribute('aria-pressed', String(show));
+  $('ver-paleta').setAttribute('aria-pressed', String(!show));
+}
+$('ver-ficha').onclick = () => showLotInfo(true);
+$('ver-paleta').onclick = () => showLotInfo(false);
 function prepareTsbControls() {
   $('tsb-componente').onchange = () => {
-    groupMode = false;
-    groupMeshes.clear();
-    $('grupo-iniciar').hidden = false;
-    $('grupo-guardar').hidden = true;
-    selectedMesh = null;
+    componentMenu.querySelector('summary').textContent = $('tsb-componente').value;
+
+
+
+
+
     updateTsbPalette();
-    loadSavedGroup();
+
     $('pieza-seleccionada').textContent = '';
   };
   updateTsbComponents();
@@ -219,13 +247,83 @@ function component04(mesh) {
 }
 
 // Las dimensiones están en metros y en los ejes del edificio, después de aplicar las transformaciones del GLB.
-function classifySurface(key, name, size, categories) {
+function classifySurface(key, name, size, categories, base = 0) {
   const tall = size.y > 1.35;
   const width = Math.max(size.x, size.z);
   const thin = Math.min(size.x, size.z);
   const first = (...labels) => labels.find(label => Object.hasOwn(categories, label));
+  if (key.startsWith('tsb-T1_')) {
+    if (/bricks simple/i.test(name) && size.y > 0.6 && size.y < 1.3)
+      return first('Jardineras y balcones', 'Jardineras y cerramientos');
+    if (key === 'tsb-T1_D' && name === '<auto>36' && thin < 0.8 && width > 3 && size.y < 0.6)
+      return 'Jardineras y balcones';
+    if (key === 'tsb-T1_E' && /bricks simple/i.test(name) && base > 5 && tall && width < 3.5)
+      return 'Volúmenes sobresalientes';
+  }
+  if (key.startsWith('tsb-T2_')) {
+    if (base < 0.3 && /polished concrete new\]$|concrete weathered/i.test(name) && size.y < 0.2)
+      return 'Piso exterior';
+    if ((name === '<auto>22' || name.startsWith('TSB-C27') || name === '<auto>21') && base > 9 && size.y > 0.25 && size.y < 1.4)
+      return 'Parapetos';
+    if (name.startsWith('TSB-C22') || (key === 'tsb-T2_A' && name === '<auto>21' && thin > 0.5 && thin < 2))
+      return 'Volúmenes sobresalientes';
+    if (tall && name === '<auto>21') return 'Muros destacados';
+    if (tall && name.startsWith('TSB-C27')) return 'Muros complementarios';
+  }
+  if (key === 'tsb-T4_B') {
+    if (name === '<auto>30') return 'Balcones';
+    if (/metal steel textured/i.test(name)) return 'Volumen de escaleras';
+  }
+  if (key === 'tsb-T4_C') {
+    if (/concrete weathered/i.test(name) && base > 9 && width > 20) return 'Cubierta';
+    if (/concrete weathered/i.test(name) && size.y > 1 && width < 7) return 'Volumen de escaleras';
+    if (/bricks simple/i.test(name) && size.y < 1.6 && size.y > 1 && thin < 0.6) return 'Balcones';
+  }
+  if (key.startsWith('tsb-T5_')) {
+    if (name === '[Color B07]' || (/bricks simple/i.test(name) && tall)) return 'Celosías';
+    if (size.y < 0.4 && base > 10 && width > 8) return 'Franja superior';
+    if (!name || name.startsWith('TSB-C27')) {
+      if (size.y > 8) return 'Muros';
+      if (size.y > 0.8 && size.y < 1.15 && thin < 0.25) return 'Barandas y rejería';
+      if (!name && size.y > 0.35 && width < 3 && thin < 0.2) return 'Marcos de ventanas y mamparas';
+    }
+  }
+  if (key.startsWith('tsb-T6_')) {
+    if (/concrete weathered/i.test(name) && base < 0.2 && width > 9 && thin > 5 && size.y > 0.2)
+      return 'Zócalo';
+    if (name === '[Color E06]') return 'Muros destacados';
+    if (name === '[Color A04]' && width < 7) return 'Balcones y jardines';
+    if (name.startsWith('TSB-C27') && tall) return 'Muros complementarios';
+    if (name.startsWith('TSB-C29') && tall) return 'Volumen sobresaliente';
+    if (name === '[Color B07]' || /bricks simple/i.test(name)) return first('Celosías');
+  }
+  if (key.startsWith('tsb-T7_')) {
+    if (key === 'tsb-T7_A' && name === '<auto>30' && tall) return 'Muros complementarios';
+    if (/stucco|color d01/i.test(name)) {
+      if (size.y < 0.7 && width > 8) return 'Franjas horizontales';
+      if (size.y > 0.7 && size.y < 1.25) return 'Parapetos';
+      if (tall) return first('Celosía de concreto', 'Muros complementarios');
+    }
+  }
+  if (key.startsWith('tsb-T3_')) {
+    // El GLB también usa el acabado blanco de fachada en puertas y superficies horizontales.
+    if (name === '<auto>30' && size.y > 1.8 && size.y < 2.7 && width < 1.3 && thin < 0.35)
+      return first('Carpintería de madera');
+    if (name === '<auto>30' && size.y > 3)
+      return first(thin < 0.5 ? 'Muros complementarios' : 'Muros destacados');
+    if (name.startsWith('TSB-C27_') && tall) return first('Muros complementarios');
+    if ((name === '<auto>31' || name === '<auto>34') && tall)
+      return first('Jardineras y balcones');
+  }
   if (/glass/i.test(name)) return null;
-  if (key === 'bloque-02' && /grass/i.test(name)) return first('Jardineras');
+  if (key === 'tsb-T7_A' && tall) {
+    if (/bricks simple/i.test(name)) return first('Muros destacados');
+    if (/cladding stucco/i.test(name)) return first('Muros complementarios');
+  }
+  if (key === 'bloque-02' && name === 'Concrete Weathered 300cm' && base < 0.5 && size.y > 0.5)
+    return 'Jardineras';
+  if (key === 'bloque-06' && name === 'Concrete Reflective B01 200cm' && base < 2.3 && size.y > 0.1)
+    return 'Zócalo y jardinera';
   if (/grass|gravel/i.test(name)) return null;
   if (key === 'bloque-03') {
     if (name === '<auto>23' && tall) return first('Muros complementarios');
@@ -257,7 +355,6 @@ function classifySurface(key, name, size, categories) {
   if (key === 'bloque-02') {
     if (name === '<auto>23') return first('Muros complementarios');
     if (name === '<auto>39') return first('Muros principales');
-    if (name === '[Grass Light Green]') return first('Jardineras');
     if (name === '[Color M09]' || name === '[Color C08]' || /aluminio ventanas/i.test(name)) return first('Carpintería metálica');
   }
   if (key === 'bloque-01') {
@@ -294,6 +391,35 @@ function component05(mesh, associations) {
   }
   return 'Carpintería metálica';
 }
+// En 3B y 3B.1 los retornos laterales y el frente comparten la misma malla blanca.
+function separateSideWalls() {
+  if (modelKey !== 'tsb-T3_D' && modelKey !== 'tsb-T3_E') return;
+  for (const mesh of meshByIndex.slice()) {
+    if (mesh.userData.paintComponent !== 'Muros destacados') continue;
+    const geometry = mesh.geometry, positions = geometry.attributes.position;
+    const side = [], front = [];
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    const count = geometry.index ? geometry.index.count : positions.count;
+    for (let i = 0; i < count; i += 3) {
+      const ids = [i, i + 1, i + 2].map(j => geometry.index ? geometry.index.getX(j) : j);
+      a.fromBufferAttribute(positions, ids[0]).applyMatrix4(mesh.matrixWorld);
+      b.fromBufferAttribute(positions, ids[1]).applyMatrix4(mesh.matrixWorld).sub(a);
+      c.fromBufferAttribute(positions, ids[2]).applyMatrix4(mesh.matrixWorld).sub(a);
+      const normal = b.cross(c).normalize();
+      (Math.abs(normal.x) > 0.95 ? side : front).push(...ids);
+    }
+    if (!side.length || !front.length) continue;
+    const lateral = mesh.clone(false);
+    lateral.geometry = geometry.clone();
+    lateral.geometry.setIndex(side);
+    mesh.geometry = geometry.clone();
+    mesh.geometry.setIndex(front);
+    lateral.userData.paintComponent = 'Muros complementarios';
+    lateral.userData.paintIndex = meshByIndex.length;
+    mesh.parent.add(lateral);
+    meshByIndex.push(lateral);
+  }
+}
 function fitModel(gltf,request){if(modal.hidden||request!==generation){disposeScene(gltf.scene);return;}current=gltf.scene;meshByIndex=[];current.updateMatrixWorld(true);current.traverse(o=>{if(o.isMesh){
     const source = gltf.parser.associations.get(o.material);
     if (source?.type === 'materials') {
@@ -310,19 +436,19 @@ function fitModel(gltf,request){if(modal.hidden||request!==generation){disposeSc
       if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
       const size = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld).getSize(new THREE.Vector3());
       const name = gltf.parser.json.materials?.[o.userData.paintMaterial]?.name || '';
-      o.userData.paintComponent = classifySurface(modelKey, name, size, activePalette.categories);
+      o.userData.paintComponent = classifySurface(modelKey, name, size, activePalette.categories, worldBounds.min.y);
     }
-  o.castShadow=true;o.receiveShadow=true;o.userData.paintIndex=meshByIndex.length;meshByIndex.push(o);}});const bounds=new THREE.Box3().setFromObject(current);const center=bounds.getCenter(new THREE.Vector3());bounds.getSize(modelSize);current.position.sub(center);scene.add(current);setView('iso');$('modelo-loading').hidden=true;loadSavedGroup();}
-function open(record, requestedModel) {
+  o.castShadow=true;o.receiveShadow=true;o.userData.paintIndex=meshByIndex.length;meshByIndex.push(o);}});separateSideWalls();const bounds=new THREE.Box3().setFromObject(current);const center=bounds.getCenter(new THREE.Vector3());bounds.getSize(modelSize);current.position.sub(center);scene.add(current);setView('iso');$('modelo-loading').hidden=true;if(selectedPaletteEntry)paintCategory($('tsb-componente').value,selectedPaletteEntry);}
+function open(record) {
   const request = ++generation;
   isTsb = Boolean(record.isTsbLot);
   modal.hidden = false;
   document.body.style.overflow = 'hidden';
   clearModel();
-  groupMode = false;
+
   selectedPaletteEntry = null;
-  $('grupo-iniciar').hidden = false;
-  $('grupo-guardar').hidden = true;
+
+
   const label = isTsb ? 'Torres de San Borja' : 'Torres de Limatambo';
   $('modelo-kicker').textContent = label.toUpperCase() + ' · MODELO 3D';
   $('modelo-titulo').textContent = record.title + ' · Vista 3D';
@@ -337,36 +463,17 @@ function open(record, requestedModel) {
   selector.onchange = null;
   activePalette = null;
   if (isTsb) {
-    const block = window.TSB_MANZANAS.find(item => item.lots.includes(record.lotNumber));
-    const identified = window.TSB_MODELO_POR_LOTE[record.lotNumber];
-    const options = identified ? [identified] : block ? Object.keys(window.TSB_MODELOS)
-      .filter(key => key.startsWith(block.family + '_')).sort() : [];
-    if (options.length) {
-      const withoutFootprint = [17, 24].includes(record.lotNumber);
-      const key = options.includes(requestedModel) ? requestedModel : withoutFootprint ? null : options[0];
-      if (withoutFootprint) selector.add(new Option('Elegir modelo de referencia', ''));
-      for (const optionKey of options) {
-        const profile = window.TSB_MODELOS[optionKey];
-        selector.add(new Option(optionKey + (profile ? ' · Ficha ' + profile.name : ' · Ficha pendiente'), optionKey));
-      }
-      selector.value = key || '';
-      modelPanel.hidden = options.length < 2;
-      selector.onchange = () => open(record, selector.value);
-      if (!key) {
-        $('modelo-subtitulo').textContent = 'Manzana ' + block.name;
-        loading.textContent = 'El plano ROM no identifica un edificio en este lote.';
-      } else {
-        activePalette = window.TSB_MODELOS[key];
-        modelKey = 'tsb-' + key;
-        url = 'assets/modelos/tsb/' + key + '.glb';
-        $('modelo-lote').textContent = record.title + ' · Bloque ' + key;
-        const match = identified ? 'Correspondencia por huella en el plano ROM' : 'Modelo de referencia de la manzana';
-        const sheet = activePalette ? 'Ficha ' + activePalette.name + ' (pág. ' + activePalette.page + ' del PDF)' : 'Ficha de color pendiente de identificar';
-        $('modelo-subtitulo').textContent = 'Manzana ' + block.name + ' · ' + match + ' · ' + sheet;
-      }
+    const code = record.feature.get('NOMBRE');
+    const sheet = window.TSB_GUIA[code];
+    $('modelo-subtitulo').textContent = label + ' · ' + code + (sheet ? ' · Página ' + sheet.page + ' del PDF de fachadas' : '');
+    if (sheet?.model) {
+      const key = sheet.model;
+      activePalette = window.TSB_MODELOS[key];
+      modelKey = 'tsb-' + key;
+      url = 'assets/modelos/tsb/' + key + '.glb';
+      $('modelo-lote').textContent = record.title + ' · Bloque ' + key;
     } else {
-      $('modelo-subtitulo').textContent = label;
-      loading.textContent = 'Ubicación del modelo pendiente de identificar en el plano ROM.';
+      loading.textContent = 'Modelo 3D pendiente para la tipología ' + code + '.';
     }
   } else {
     const tipo = record.tipo;
@@ -386,10 +493,14 @@ function open(record, requestedModel) {
   }
  $('modelo-props').replaceChildren();for(const [k,v] of Object.entries(record.feature.getProperties()).filter(([k,v])=>k!=='geometry'&&v!=null&&v!=='')){const dt=document.createElement('dt');dt.textContent=k;const dd=document.createElement('dd');dd.textContent=String(v);$('modelo-props').append(dt,dd);}const dt=document.createElement('dt');dt.textContent='Área del polígono';const dd=document.createElement('dd');dd.textContent=new Intl.NumberFormat('es-PE',{maximumFractionDigits:1}).format(record.areaM2||0)+' m²';$('modelo-props').append(dt,dd);
   $('tsb-paint-tools').hidden = !activePalette;
-  modal.querySelector('.modelo-help').hidden = !activePalette;
+  $('ver-paleta').disabled = !activePalette;
+  showLotInfo(!activePalette);
+
+  modal.querySelector('.modelo-info').scrollTop = 0;
+  modal.querySelector('.modelo-help').hidden = true;
   if (activePalette) {
     $('tsb-paint-tools').querySelector('h3').textContent = isTsb ? 'Paleta permitida · Ficha ' + activePalette.name : 'Paleta permitida · Limatambo ' + activePalette.name;
-    $('tsb-paint-tools').querySelector('p').textContent = 'Elige un componente y un color. Para piezas sin identificar, define y guarda primero su conjunto.';
+    $('tsb-paint-tools').querySelector('p').textContent = 'Elige un componente y pulsa un color para pintarlo.';
     $('pieza-seleccionada').textContent = '';
     prepareTsbControls();
   }
@@ -408,58 +519,35 @@ function open(record, requestedModel) {
 function close(){if(modal.hidden)return false;modal.hidden=true;++generation;document.body.style.overflow='';clearModel();return true;}
 $('cerrar-modelo').onclick=close;
 window.abrirModelo3D=open;window.cerrarModelo3D=close;
-function pointerHit(e){const rect=renderer.domElement.getBoundingClientRect();mouse.x=(e.clientX-rect.left)/rect.width*2-1;mouse.y=-((e.clientY-rect.top)/rect.height)*2+1;raycaster.setFromCamera(mouse,camera);return raycaster.intersectObjects(current?.children||[],true).find(hit=>hit.object.isMesh);}
-function paint(hit) {
-  if (!activePalette) return;
-  selectedMesh = hit.object;
-  const category = $('tsb-componente').value;
-  const component = selectedMesh.userData.paintComponent;
-  const saved = savedIndices(category);
-  const restricted = modelKey === 'bloque-03' || modelKey === 'bloque-05';
-  if ((restricted || (!groupMode && component)) && component !== category) {
-    $('pieza-seleccionada').textContent = 'Esta pieza no pertenece a ' + category + '.';
+function paintCategory(category, entry) {
+  const targets = meshByIndex.filter(piece => piece.userData.paintComponent === category);
+  if (!targets.length) {
+    $('pieza-seleccionada').textContent = 'No hay piezas asignadas a ' + category + '.';
     return;
   }
-  if (groupMode) {
-    if (groupMeshes.has(selectedMesh)) groupMeshes.delete(selectedMesh);
-    else groupMeshes.add(selectedMesh);
-    $('grupo-ayuda').textContent = groupMeshes.size + ' piezas marcadas. Pulsa Guardar conjunto.';
-    renderer.render(scene,camera);
-    return;
+  for (const mesh of targets) {
+    const original = mesh.material;
+    if (!originalMaterials.has(mesh)) originalMaterials.set(mesh, original);
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const painted = materials.map(source => {
+      const material = new THREE.MeshBasicMaterial({color:entry.hex,side:source.side,transparent:source.transparent,opacity:source.opacity,depthWrite:source.depthWrite});
+      material.color.convertSRGBToLinear();
+      material.toneMapped = false;
+      return material;
+    });
+    if (mesh.material !== originalMaterials.get(mesh)) materials.forEach(material => material.dispose());
+    mesh.material = Array.isArray(mesh.material) ? painted : painted[0];
   }
-  if (!selectedPaletteEntry) {
-    $('pieza-seleccionada').textContent = 'Elige un color antes de pintar.';
-    return;
-  }
-  let targets;
-  if (restricted) {
-    targets = meshByIndex.filter(piece => piece.userData.paintComponent === category);
-  } else if (saved.length) {
-    targets = saved.map(index => meshByIndex[index]).filter(Boolean);
-  } else if (component === category) {
-    targets = meshByIndex.filter(piece => piece.userData.paintComponent === category);
-  } else {
-    targets = [selectedMesh];
-  }
-for(const mesh of targets){let mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];if(!originalMaterials.has(mesh)){originalMaterials.set(mesh,mesh.material);mats=mats.map(m=>m.clone());mesh.material=Array.isArray(mesh.material)?mats:mats[0];}mats=Array.isArray(mesh.material)?mesh.material:[mesh.material];const painted=mats.map(source=>{const m=new THREE.MeshBasicMaterial({color:selectedPaletteEntry.hex,side:source.side,transparent:source.transparent,opacity:source.opacity,depthWrite:source.depthWrite});m.color.convertSRGBToLinear();m.toneMapped=false;return m;});mesh.material=Array.isArray(mesh.material)?painted:painted[0];} $('pieza-seleccionada').textContent=`${targets.length} piezas pintadas · ${$('tsb-componente').value} · ${selectedPaletteEntry.code}`;renderer.render(scene,camera);}
-function groupStorageKey(category = $('tsb-componente').value) {
-  // Los conjuntos antiguos de otros modelos se guardaron sin validar el componente.
-  const prefix = modelKey === 'bloque-04' ? 'visor-rom:' : 'visor-rom:componentes:';
-  return prefix + modelKey + ':' + category;
+  $('pieza-seleccionada').textContent = `${targets.length} piezas pintadas · ${category} · ${entry.code}`;
+  if (renderer && scene) renderer.render(scene,camera);
 }
-function savedIndices(category) {
-  return JSON.parse(localStorage.getItem(groupStorageKey(category)) || '[]');
-}
-function loadSavedGroup(){groupMeshes.clear();const ids=JSON.parse(localStorage.getItem(groupStorageKey())||'[]');ids.forEach(i=>{if(meshByIndex[i])groupMeshes.add(meshByIndex[i]);});if($('grupo-ayuda'))$('grupo-ayuda').textContent=ids.length?ids.length+' piezas guardadas en este componente.':'Selecciona las piezas que pertenecen a este componente.';}
-function startGroup(){groupMode=true;groupMeshes.clear();$('grupo-iniciar').hidden=true;$('grupo-guardar').hidden=false;$('grupo-ayuda').textContent='Haz clic en cada pieza del modelo para añadirla o quitarla del conjunto.';}
-function saveGroup(){groupMode=false;const ids=[...groupMeshes].map(mesh=>mesh.userData.paintIndex);localStorage.setItem(groupStorageKey(),JSON.stringify(ids));$('grupo-iniciar').hidden=false;$('grupo-guardar').hidden=true;$('grupo-ayuda').textContent=ids.length+' piezas guardadas para '+$('tsb-componente').value+'.';}
 function resetPaint(){for(const [mesh,original] of originalMaterials){const changed=Array.isArray(mesh.material)?mesh.material:[mesh.material];const base=Array.isArray(original)?original:[original];changed.forEach((m,i)=>{if(m!==base[i])m.dispose();});mesh.material=original;}originalMaterials.clear();$('pieza-seleccionada').textContent='Colores originales restaurados.';if(renderer&&scene)renderer.render(scene,camera);}
 function wireControls(){
  enableCubeDrag();
  const reframe = () => frameModel(mount.clientWidth, mount.clientHeight);
  controls.addEventListener('change', reframe);
  $('borrar-pintura').onclick=resetPaint;document.addEventListener('keydown',e=>{if(e.key==='Escape')close();});
- $('grupo-iniciar').onclick=startGroup;$('grupo-guardar').onclick=saveGroup;
+
  for (const button of viewButtons) button.onclick = () => setView(button.dataset.vista, true);
  function zoom(factor) {
    camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, controls.maxZoom);
@@ -493,13 +581,6 @@ function wireControls(){
    start.y = e.clientY;
  });
  canvas.addEventListener('pointercancel', () => { start = null; });
- canvas.addEventListener('pointerup', e => {
-   const clicked = start && !start.dragging && e.pointerId === start.id && Math.hypot(e.clientX - start.x, e.clientY - start.y) <= 5;
-   start = null;
-   if (clicked) {
-     const hit = pointerHit(e);
-     if (hit) paint(hit);
-   }
- });
+ canvas.addEventListener('pointerup', () => { start = null; });
 }
 })();

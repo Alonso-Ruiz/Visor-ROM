@@ -405,3 +405,18 @@ window.TSB_MODELOS = {
   "T4_A": null,
   "T6_F": null
 };
+
+const fichasTSB = window.TSB_MODELOS;
+fichasTSB.T5_A = { ...fichasTSB.T5_C, page: 26 };
+fichasTSB.T7_B = { ...fichasTSB.T7_C, name: '7A.1', page: 36 };
+const colores7 = fichasTSB.T7_C.categories;
+fichasTSB.T7_A = {
+  name: '7A', page: 35, restrictions: fichasTSB.T7_C.restrictions,
+  categories: {
+    'Muros destacados': colores7['Muros de ladrillo'],
+    'Muros complementarios': colores7['Franjas horizontales'],
+    'Franjas horizontales': colores7['Franjas horizontales'],
+    'Parapetos': colores7.Parapetos,
+    'Carpintería metálica': colores7['Carpintería metálica']
+  }
+};
